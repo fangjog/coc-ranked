@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "tag": "legend-data-2026-11",
+      "name": "2026-11-30_20261201T044343596Z_e64938cc1ded579d75383bda7718087980f4f225cead35f4420646e3c8e0672b.ndjson.gz",
+      "size": 6678030,
+      "date": "2026-11-30",
+      "fileName": "2026-11-30.ndjson.gz",
+      "finishedAt": "2026-12-01T04:43:43.596Z",
+      "players": 10000,
+      "reports": 10000,
+      "battles": 155486,
+      "officiallyRanked": 2212
+    }
+  ]
+}
