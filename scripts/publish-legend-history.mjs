@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { copyFile, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { assetIdentity, fileDigest, historyBranch, historyRepository, localPackages } from '../legend-sample-github.mjs';
+import { assetIdentity, fileDigest, historyBranch, historyRepository, localPackages, manifestFor } from '../legend-sample-github.mjs';
 
 const execute = promisify(execFile);
 async function gh(args) {
@@ -19,14 +19,15 @@ async function change(path, method, body) {
 }
 
 async function recordAsset(summary, tag, name) {
+  const manifest = manifestFor(summary.fileName);
   const file = { tag, name, size: summary.bytes, date: summary.date, fileName: summary.fileName,
     finishedAt: summary.finishedAt, players: summary.players, reports: summary.reports,
-    battles: summary.battles, officiallyRanked: summary.officiallyRanked };
+    battles: summary.battles, officiallyRanked: summary.officiallyRanked, distinctRanks: summary.distinctRanks };
   const message = 'Index ' + summary.fileName;
   for (let attempt = 0; attempt < 4; attempt++) {
     let existing;
     try {
-      existing = JSON.parse(await gh(['api', 'repos/' + historyRepository + '/contents/index.json?ref=' + historyBranch]));
+      existing = JSON.parse(await gh(['api', 'repos/' + historyRepository + '/contents/' + manifest + '?ref=' + historyBranch]));
     } catch (error) {
       if (!/HTTP 404/i.test(error.stderr || error.message)) throw error;
     }
@@ -42,12 +43,12 @@ async function recordAsset(summary, tag, name) {
     index.files = index.files.filter(item => item.fileName !== file.fileName).concat(file).sort((a, b) => a.fileName.localeCompare(b.fileName));
     const content = JSON.stringify(index, null, 2) + '\n';
     try {
-      if (existing) {
-        await change('contents/index.json', 'PUT', { message, branch: historyBranch, sha: existing.sha,
+      if (existing || manifest === 'rank-index.json') {
+        await change('contents/' + manifest, 'PUT', { message, branch: historyBranch, sha: existing?.sha,
           content: Buffer.from(content).toString('base64') });
       } else {
         // Create a separate data-only history. Software branches and tags stay independent.
-        const tree = await change('git/trees', 'POST', { tree: [{ path: 'index.json', mode: '100644', type: 'blob', content }] });
+        const tree = await change('git/trees', 'POST', { tree: [{ path: manifest, mode: '100644', type: 'blob', content }] });
         const commit = await change('git/commits', 'POST', { message, tree: tree.sha, parents: [] });
         await change('git/refs', 'POST', { ref: 'refs/heads/' + historyBranch, sha: commit.sha });
       }

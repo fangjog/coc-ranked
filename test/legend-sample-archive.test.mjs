@@ -4,7 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { listLatestPlayers, listLegendSamples, queryLegendSamplePlayers, queryLegendSamples, saveLegendSample } from '../legend-sample-archive.mjs';
+import { listLatestPlayers, listLegendSamples, queryLegendBandOverview, queryLegendSamplePlayers, queryLegendSamples, saveLegendSample } from '../legend-sample-archive.mjs';
+import { bandCsv } from '../desktop/legend-history-csv.mjs';
 
 function fixture(overrides = {}) {
   return {
@@ -24,6 +25,59 @@ async function directory(t) {
   t.after(() => rm(dir, {recursive:true,force:true}));
   return dir;
 }
+
+test('万人杯段按同批实测杯数包含两个端点，双方视角和战报钻取始终使用同一名单', async t => {
+  const dir = await directory(t);
+  const scores = [4999,5000,5049,5050,5060,5061,5100,5101];
+  const players = scores.map((score,i) => ({tag:'#T'+i,name:'n'+i,trophies:score+123,globalRank:5000+i,
+    source:'region',regionRanks:[{locationId:7,rank:10+i}],reportOk:true}));
+  function hit(day,hour,attackerTag,defenderTag,strategy,stars) {
+    return { timestamp:day+'T'+hour+':00:00Z',attackerTag,defenderTag,strategy,stars,attackObserved:true,
+      attackTrophies:stars===3 ? 40 : null, armyShareCode:'u8x8' };
+  }
+  const week1 = '2026-11-28', week2 = '2026-12-01';
+  await saveLegendSample(dir,fixture({players,battles:[
+    hit(week1,'09','#T1','#T3','龙流',null),
+    hit(week1,'10','#T2','#T4','蓝胖',1),
+    hit(week2,'09','#T1','#T3','龙流',3),
+    hit(week2,'10','#T6','#T3',null,3),
+    hit(week2,'11','#T3','#T4','蓝胖',2),
+    hit(week2,'12','#T4','#T5','龙流',1),
+  ]}));
+  const date = '2026-12-02';
+  const stamp = date+'T05:35:00Z';
+  const reference = [{kind:'legend-baseline',date,version:1,sourceDate:week2,startedAt:stamp,finishedAt:stamp,players:8,reports:8},
+    ...scores.map((trophies,i) => ({tag:'#T'+i,trophies,observedAt:stamp,status:'ok',globalRank:i===3?5011:null}))];
+  await writeFile(join(dir,date+'.baseline.ndjson.gz'),gzipSync(reference.map(row => JSON.stringify(row)).join('\n')));
+  const range = {minTrophies:5050,maxTrophies:5060};
+  const result = await queryLegendBandOverview(dir,range);
+  assert.deepEqual([result.date,result.basis,result.from,result.to,result.cohortPlayers,result.samplePlayers],[date,'baseline',week1,week2,2,8]);
+  assert.deepEqual(result.rows.map(row => [row.tag,row.name,row.source,row.globalRank,row.trophies,row.regionRankDate]),
+    [['#T4','n4','region',null,5060,week2],['#T3','n3','region',5011,5050,week2]]);
+  assert.deepEqual([result.battles,result.identified,result.identifiedScored,result.scored,result.threeStars],[5,4,3,4,2]);
+  assert.deepEqual(result.strategies.map(s => [s.strategy,s.scoredCount,s.threeStarCount,s.playerCount]),[['蓝胖',2,0,1],['龙流',1,1,1]]);
+  assert.equal(result.strategies[0].topPlayers[0].playerName,'n4');
+  assert.equal(result.strategies[0].lineups[0].playerName,'n3');
+  assert.equal(result.strategies[0].lineups[0].defenderTag,'#T4');
+  assert.ok(result.strategies[0].lineups[0].army.troops.length);
+  const match = await queryLegendBandOverview(dir,{...range,strategy:'龙流',playerTag:'T3'});
+  assert.equal(match.total,1);
+  assert.equal(match.rows[0].strategyCount,1);
+  assert.deepEqual([match.rows[0].attacks,match.rows[0].defenses,match.rows[0].defenseRate,match.rows[0].commonStrategy],[1,3,1,'蓝胖']);
+  assert.deepEqual(match.battlesRows.map(row => [row.attackerName,row.defenderName,row.stars]),[['n1','n3',3]]);
+  const empty = await queryLegendBandOverview(dir,{...range,playerTag:'T1'});
+  assert.equal(empty.total,0);
+  assert.equal(empty.battlesRows.length,0);
+  const attack = await queryLegendBandOverview(dir,{...range,direction:'attack',strategy:'龙流'});
+  assert.deepEqual([attack.rows[0].tag,attack.rows[0].strategyCount,attack.battles],['#T4',1,2]);
+  assert.equal((await queryLegendBandOverview(dir,{minTrophies:5000,maxTrophies:5100})).total,6);
+  assert.equal((await queryLegendBandOverview(dir,{minTrophies:5060,maxTrophies:5060})).total,1);
+  assert.equal((await queryLegendBandOverview(dir,{...range,from:week2,to:week2})).battles,3);
+  await assert.rejects(queryLegendBandOverview(dir,{minTrophies:5060,maxTrophies:5050}),/下限/);
+  const file = await bandCsv(dir,{...range,direction:'attack',strategy:'龙流'});
+  assert.match(file.text,/#T4/);
+  assert.doesNotMatch(file.text,/#T3/);
+});
 
 test('压缩按联赛日存档，重复抓取合并攻防证据且保留失败记录，过往无杯数时不错误分桶', async t => {
   const dir = await directory(t);

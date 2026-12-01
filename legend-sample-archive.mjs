@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip, createGunzip } from 'node:zlib';
 import { legendDayNumber } from './insights.mjs';
 import { legendMirrorWindowMs, reconcileLegendObservations } from './legend-sample-battles.mjs';
+import { bandResult } from './legend-sample-band.mjs';
 
 const playerFields = ['tag', 'observedAt', 'name', 'trophies', 'globalRank', 'source', 'reportOk', 'regionRanks'];
 const battleFields = ['attackerTag', 'defenderTag', 'timestamp', 'strategy', 'stars', 'destruction',
@@ -211,7 +212,7 @@ export async function listLegendSamples(directory) {
       earliestObservationDate:null, latestObservationDate:null, baselineOnly:true};
     Object.assign(entry, {hasBaseline:true, baselineFileName:baseline.fileName, baselineBytes:baseline.bytes,
       baselinePlayers:baseline.players, baselineReports:baseline.reports, baselineStartedAt:baseline.startedAt,
-      baselineFinishedAt:baseline.finishedAt});
+      baselineFinishedAt:baseline.finishedAt, baselineSourceDate:baseline.sourceDate ?? null});
     dates.set(entry.date,entry);
   }
   return [...dates.values()].sort((a,b)=>b.date.localeCompare(a.date));
@@ -224,17 +225,19 @@ async function baselineRows(directory, entry) {
   const cached = baselineCache.get(path);
   if (cached?.fingerprint === fingerprint) return cached.rows;
   const rows = new Map();
+  const tags = [];
   await readPackage(path, raw => {
+    const tag = playerTag(raw.tag);
+    tags.push(tag);
     if (raw.status !== 'ok' || !Number.isFinite(raw.trophies) || !raw.observedAt) return;
     const observedAt = utcInstant(raw.observedAt);
     if (leagueDate(observedAt) !== entry.date) return;
-    const tag = playerTag(raw.tag);
     rows.set(tag, { tag, name: raw.name ?? '', observedAt, trophies: raw.trophies, status: raw.status,
       leagueTierId: numberInRange(raw.leagueTierId, 1, Infinity, true),
       globalRank: numberInRange(raw.globalRank, 1, Infinity, true) });
   }, 'legend-baseline');
   if (baselineCache.size >= 4 && !cached) baselineCache.delete(baselineCache.keys().next().value);
-  baselineCache.set(path, {fingerprint, rows});
+  baselineCache.set(path, {fingerprint, rows, tags});
   return rows;
 }
 
@@ -331,9 +334,9 @@ function sideSummarySQL(tagColumn, observedColumn, direction) {
     FROM battles GROUP BY day,${tagColumn},${observedColumn},strategy`;
 }
 
-async function rangeIndex(directory, selected, baselines) {
+async function rangeIndex(directory, selected, baselines, keepBattles = false) {
   const files = [...selected.map(s => s.fileName), ...baselines.map(s => s.baselineFileName)].sort();
-  const fingerprint = JSON.stringify([directory, ...files.map(file => [file, headerCache.get(join(directory, file)).fingerprint])]);
+  const fingerprint = JSON.stringify([directory, keepBattles, ...files.map(file => [file, headerCache.get(join(directory, file)).fingerprint])]);
   if (rangeCache?.fingerprint === fingerprint) return rangeCache.db;
   rangeCache?.db.close();
   rangeCache = null;
@@ -352,7 +355,9 @@ async function rangeIndex(directory, selected, baselines) {
       CREATE INDEX byParticipant ON sideStats(direction,tag,day);
       CREATE INDEX bySideDay ON sideStats(direction,day);
       CREATE TABLE selectedTags(tag TEXT PRIMARY KEY) WITHOUT ROWID;
-      DROP TABLE players; DROP TABLE battles;`);
+      DROP TABLE players;`);
+    if (keepBattles) db.exec('CREATE INDEX byDefenderDay ON battles(defenderTag,day); CREATE INDEX byAttackDay ON battles(attackerTag,day)');
+    else db.exec('DROP TABLE battles');
     const store = db.prepare('INSERT INTO reference VALUES(?,?,?,?)');
     for (const entry of baselines) {
       for (const player of (await baselineRows(directory, entry)).values())
@@ -556,12 +561,19 @@ async function filteredRoster(directory, { date, rankType = 'sample', locationId
   if (entry?.baselineOnly && rows.length === 0) basis = 'baseline';
   if (basis === 'baseline') {
     const reference = await baselineRows(directory, entry);
-    const source = rows.length ? rows : [...reference.values()].map(p => ({
-      tag: p.tag, name: p.name, source: null, reportOk: false, observedAt: null, trophies: null, globalRank: null, regionRanks: [],
-    }));
-    rows = rankByTrophies(source.map(row => {
-      const value = reference.get(row.tag);
-      return { ...row, snapshotObservedAt: row.observedAt, snapshotTrophies: row.trophies, snapshotGlobalRank: row.globalRank,
+    const current = new Map(rows.map(row => [row.tag, row]));
+    const prior = entry?.baselineSourceDate && entry.baselineSourceDate !== date
+      ? await playerIndex(directory, entry.baselineSourceDate, summaries) : { rows: [], regions: [] };
+    const source = new Map(prior.rows.map(row => [row.tag, row]));
+    regions = [...new Map([...prior.regions,...regions].map(region => [region.id, region])).values()];
+    const tags = entry?.hasBaseline ? baselineCache.get(join(directory,entry.baselineFileName)).tags : [...current.keys()];
+    rows = rankByTrophies(tags.map(tag => {
+      const row = current.get(tag), old = source.get(tag), value = reference.get(tag);
+      return { tag, name: value?.name || row?.name || old?.name || '', source: row?.source ?? old?.source ?? null,
+        regionRanks: row?.regionRanks.length ? row.regionRanks : old?.regionRanks ?? [],
+        regionRankDate: row?.regionRanks.length ? date : old?.regionRanks.length ? entry.baselineSourceDate : null,
+        reportOk: row?.reportOk ?? false, snapshotObservedAt: row?.observedAt ?? null, snapshotTrophies: row?.trophies ?? null,
+        snapshotGlobalRank: row?.globalRank ?? null, leagueTierId: value?.leagueTierId ?? null,
         observedAt: value?.observedAt ?? null, trophies: value?.trophies ?? null, globalRank: value?.globalRank ?? null };
     }));
   }
@@ -595,4 +607,61 @@ export async function queryLegendSamplePlayers(directory, filters = {}) {
   const pageSize = Number(filters.pageSize) === 100 ? 100 : 50;
   const page = Math.min(rangeNumber(filters.page, 1) || 1, Math.max(1, Math.ceil(all.total / pageSize)));
   return { ...all, page, pageSize, rows: all.rows.slice((page - 1) * pageSize, page * pageSize) };
+}
+
+let bandRosterCache;
+
+async function analyzeBand(directory, input, exportAll) {
+  const summaries = await listLegendSamples(directory);
+  const date = input.date ? validateDate(input.date) : summaries.map(s => s.latestObservationDate || s.date).sort().at(-1) ?? null;
+  const entry = summaries.find(s => s.date === date);
+  const basis = entry?.hasBaseline && (entry.baselineReports || entry.baselineOnly) ? 'baseline' : 'observation';
+  const fingerprint = JSON.stringify([directory,date,basis,...summaries.flatMap(s => [s.fileName,s.baselineFileName].filter(Boolean))
+    .map(file => headerCache.get(join(directory,file)).fingerprint)]);
+  if (bandRosterCache?.fingerprint !== fingerprint) {
+    const roster = await filteredRoster(directory, { date, basis }, summaries);
+    bandRosterCache = { fingerprint, roster };
+  }
+  const bounds = [rangeNumber(input.minTrophies,0),rangeNumber(input.maxTrophies,0),
+    rangeNumber(input.minRank,1),rangeNumber(input.maxRank,1)];
+  if ((bounds[0] != null && bounds[1] != null && bounds[0] > bounds[1]) ||
+    (bounds[2] != null && bounds[3] != null && bounds[2] > bounds[3])) throw new Error('范围下限超过上限。');
+  const fixedRange = !!(input.from || input.to);
+  const candidates = summaries.filter(s => s.fileName && s.earliestBattleDate);
+  let to = fixedRange ? validateDate(input.to || input.from) : candidates.filter(s => s.earliestBattleDate <= date)
+    .map(s => s.latestBattleDate < date ? s.latestBattleDate : date).sort().at(-1) ?? null;
+  let from = fixedRange ? validateDate(input.from || input.to) : to && new Date(Date.parse(to)-dayMs).toISOString().slice(0,10);
+  if (from > to) throw new Error('日期下限超过上限。');
+  let selected = [], db;
+  if (to) {
+    const lowestDay = candidates.map(s => s.earliestBattleDate).sort()[0];
+    for (;;) {
+      const start = leagueDate(new Date(Date.parse(from+'T05:00:00Z')-legendMirrorWindowMs).toISOString());
+      const end = leagueDate(new Date(Date.parse(to+'T05:00:00Z')+dayMs+legendMirrorWindowMs).toISOString());
+      selected = candidates.filter(s => dateOverlap(s.earliestBattleDate,s.latestBattleDate,start,end));
+      db = await rangeIndex(directory, selected, [], true);
+      if (fixedRange) break;
+      const days = db.prepare('SELECT DISTINCT day FROM sideStats WHERE direction=? AND day BETWEEN ? AND ? ORDER BY day DESC LIMIT 2')
+        .all('attack',from,to).map(r => r.day);
+      if (days.length === 2 || !lowestDay || from <= lowestDay) {
+        from = days.at(-1) ?? null;
+        to = days[0] ?? null;
+        break;
+      }
+      // History can skip league days. Jump directly to the nearest earlier archive or battle in this index.
+      const earlier = db.prepare('SELECT max(day) day FROM sideStats WHERE direction=? AND day<?').get('attack',from).day;
+      const next = candidates.filter(s => s.latestBattleDate < from).map(s => s.latestBattleDate).concat(earlier || []).sort().at(-1);
+      from = next || lowestDay;
+    }
+  }
+  db ??= await rangeIndex(directory, [], [], true);
+  return bandResult(db, bandRosterCache.roster, { date, basis,
+    observedAt: basis === 'baseline' ? entry?.baselineStartedAt ?? null : entry?.startedAt ?? null, from,to },
+    { ...input, playerTag:input.playerTag ? playerTag(input.playerTag) : null },bounds, exportAll);
+}
+
+export function queryLegendBandOverview(directory, input = {}, exportAll = false) {
+  const pending = rangeQueue.then(() => analyzeBand(directory,input,exportAll));
+  rangeQueue = pending.catch(() => {});
+  return pending;
 }

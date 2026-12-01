@@ -1,0 +1,189 @@
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { scoreText, SortHeader, Trophy } from "./Standings.jsx";
+import { formatTime } from "./battle-time.mjs";
+import LegendSampleTrend from "./LegendSampleTrend.jsx";
+import HistoryCsvButton from "./HistoryCsvButton.jsx";
+import OverviewStrategyChart from "./OverviewStrategyChart.jsx";
+import RankBandObservation from "./RankBandObservation.jsx";
+import "./ranked-overview.css";
+
+const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
+const rate = (hits, scored) => scored > 0 ? percent.format(hits / scored) : "—";
+
+export function parseTrophyRange(input) {
+  const value = input.normalize("NFKC").trim();
+  if (!value) return {};
+  const match = /^(\d+)(?:\s*[-‐‑‒–—−~至到]\s*(\d+))?$/u.exec(value);
+  if (!match) throw new Error("请输入整数杯数或完整区间，例如 5050–5060。");
+  const minTrophies = Number(match[1]);
+  const maxTrophies = Number(match[2] ?? match[1]);
+  if (!Number.isSafeInteger(minTrophies) || !Number.isSafeInteger(maxTrophies) || minTrophies > maxTrophies)
+    throw new Error("请检查杯数范围，最低杯数须小于或等于最高杯数。");
+  return { minTrophies, maxTrophies };
+}
+
+function rangeText({ minTrophies, maxTrophies }) {
+  if (minTrophies == null) return "全部杯段";
+  return (minTrophies === maxTrophies ? minTrophies : minTrophies + "–" + maxTrophies) + " 杯";
+}
+
+function useArchiveBand(query, revision) {
+  const [response, setResponse] = useState(null);
+  useEffect(() => {
+    let active = true;
+    window.cocApp.queryLegendBandOverview(query).then(data => {
+      if (active) setResponse({ query, revision, data });
+    }).catch(e => {
+      if (active) setResponse({ query, revision, error: e.message || "读取杯段数据失败。" });
+    });
+    return () => { active = false; };
+  }, [query, revision]);
+  return response;
+}
+
+function Directions({ value, onChange, personal = false }) {
+  return <div className="metric-control" role="group" aria-label={personal ? "个人攻防明细" : "流派统计视角"}>
+    {[["defense", personal ? "防守记录" : "对手来袭"], ["attack", personal ? "进攻记录" : "玩家进攻"]].map(([key, label]) =>
+      <button type="button" key={key} aria-pressed={key === value} onClick={() => onChange(key)}>{label}</button>)}
+  </div>;
+}
+
+function ArchivePlayer({ row, date, from, to, minTrophies, maxTrophies, strategy, initialDirection, revision, onLookupPlayer }) {
+  const [direction, setDirection] = useState(initialDirection);
+  const selectedStrategy = direction === initialDirection ? strategy : undefined;
+  const query = useMemo(() => ({ date, from, to, direction, minTrophies, maxTrophies, strategy: selectedStrategy, playerTag: row.tag, page: 1, pageSize: 25 }),
+    [date, from, to, minTrophies, maxTrophies, selectedStrategy, direction, row.tag]);
+  const response = useArchiveBand(query, revision);
+  const ready = response?.query === query && response.revision === revision;
+  const defenses = direction === "defense";
+  const records = response?.data?.battlesRows || [];
+  return <section className="archive-player-report" aria-label={row.name + "的归档战报"}>
+    <div className="band-heading">
+      <h4>{row.name || row.tag} · {selectedStrategy || "归档战报"}</h4><Directions personal value={direction} onChange={setDirection}/>
+      {onLookupPlayer && <button type="button" onClick={() => onLookupPlayer(row.tag)}>打开村庄 ↗</button>}
+    </div>
+    <LegendSampleTrend player={{ tag: row.tag, date }} revision={revision}/>
+    {!ready ? <p role="status">正在读取攻防明细…</p> : response.error ? <p role="alert">{response.error}</p> :
+      records.length ? <table className="legend-table history-table"><thead><tr>
+        {["对战时间", defenses ? "进攻方" : "防守方", "进攻流派", "星数", "摧毁率", "杯数变化"].map(label => <th key={label} scope="col">{label}</th>)}
+      </tr></thead><tbody>{records.map((b, index) => {
+        const tag = defenses ? b.attackerTag : b.defenderTag;
+        const name = (defenses ? b.attackerName : b.defenderName) || tag || "—";
+        return <tr key={[b.timestamp,b.attackerTag,b.defenderTag,index].join("|")}>
+          <td>{formatTime(b.timestamp)}</td><td>{tag && onLookupPlayer ? <button className="legend-player-button" type="button" onClick={() => onLookupPlayer(tag)}>{name}</button> : name}</td>
+          <td>{b.strategy || "未识别"}</td><td>{scoreText(b.stars)}</td><td>{b.destruction == null ? "—" : b.destruction + "%"}</td><td><Trophy value={b.delta}/></td>
+        </tr>;
+      })}</tbody></table> : <p>该时段暂无已归档的{defenses ? "防守" : "进攻"}。</p>}
+  </section>;
+}
+
+function ArchivedPlayerDialog({ onClose, ...props }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className="band-player-dialog" aria-label="玩家归档战报" onCancel={event => { event.preventDefault(); onClose(); }}>
+    <button type="button" className="band-dialog-close" onClick={onClose}>关闭</button>
+    <ArchivePlayer {...props}/>
+  </dialog>;
+}
+
+const columns = [
+  { key: "rank", label: "样本名次", ascendingFirst: true }, { key: "trophies", label: "杯数" },
+  { key: "attacks", label: "进攻场次" }, { key: "attackRate", label: "三星率" },
+  { key: "defenses", label: "防守场次" }, { key: "defenseRate", label: "被三星率" },
+];
+
+function BandRoster({ data, query, update, pending, revision, onLookupPlayer }) {
+  const [expanded, setExpanded] = useState(null);
+  const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const sort = { key: query.sort, ascending: query.order === "asc" };
+  const sortHead = column => <SortHeader key={column.key} column={column} sort={sort}
+    onSort={({ key, ascending }) => update({ sort: key, order: ascending ? "asc" : "desc", page: 1 })}/>;
+  return <section className="band-roster" aria-label="杯段玩家">
+    <div className="band-heading"><h3>杯段玩家 <small>{scoreText(data.total)} 人</small></h3>
+      {query.strategy && <button type="button" onClick={() => update({ strategy: undefined, page: 1 })} aria-label="清除流派筛选">{query.strategy} ×</button>}
+      <div className="band-paging"><HistoryCsvButton view="bandPlayers" query={query} disabled={pending || !data.total}/>
+        <button type="button" disabled={pending || data.page <= 1} onClick={() => update({ page: data.page - 1 })}>上一页</button>
+        <span>{data.page} / {pages}</span>
+        <button type="button" disabled={pending || data.page >= pages} onClick={() => update({ page: data.page + 1 })}>下一页</button></div>
+    </div>
+    {data.rows.length ? <div className="legend-table-card band-table-scroll"><table className="legend-table band-table">
+      <thead><tr>{sortHead(columns[0])}<th scope="col">玩家</th>{sortHead(columns[1])}<th scope="col">常用进攻流派</th>
+        {columns.slice(2).map(sortHead)}</tr></thead>
+      <tbody>{data.rows.map(row => <Fragment key={row.tag}><tr>
+        <td>{scoreText(row.sampleRank)}</td><th scope="row"><button type="button" className="legend-player-button" aria-expanded={expanded === row.tag}
+          onClick={() => setExpanded(expanded === row.tag ? null : row.tag)}>{row.name || row.tag}</button>{row.name && row.name !== row.tag && <small>{row.tag}</small>}</th>
+        <td>{scoreText(row.trophies)}</td><td>{row.commonStrategy || "—"}</td><td>{scoreText(row.attacks)}{query.strategy && query.direction === "attack" && <small>{query.strategy} {scoreText(row.strategyCount)} 场</small>}</td><td>{rate(row.threeStars, row.attackScored)}</td>
+        <td>{scoreText(row.defenses)}{query.strategy && query.direction === "defense" && <small>{query.strategy} {scoreText(row.strategyCount)} 场</small>}</td><td>{rate(row.defenseThreeStars, row.defenseScored)}</td>
+      </tr>{expanded === row.tag && <tr><td colSpan={8}>
+        <ArchivePlayer row={row} date={data.date} from={data.from} to={data.to} initialDirection={query.direction} strategy={query.strategy}
+          minTrophies={query.minTrophies} maxTrophies={query.maxTrophies} revision={revision} onLookupPlayer={onLookupPlayer}/>
+      </td></tr>}</Fragment>)}</tbody></table></div> : <p className="history-coverage">这个范围没有符合条件的已采集玩家。</p>}
+  </section>;
+}
+
+export default function LegendBandOverview({ date, files, revision, onLookupPlayer }) {
+  const [input, setInput] = useState("");
+  const [error, setError] = useState("");
+  const [chartPlayer, setChartPlayer] = useState(null);
+  const [settings, setSettings] = useState({ direction: "defense", sort: "rank", order: "asc", page: 1, pageSize: 50 });
+  const query = useMemo(() => ({ ...settings, date }), [settings, date]);
+  const response = useArchiveBand(query, revision);
+  const pending = response?.query !== query || response.revision !== revision;
+  const sameCohort = response && response.query.date === date && response.query.direction === query.direction &&
+    response.query.minTrophies === query.minTrophies && response.query.maxTrophies === query.maxTrophies;
+  const data = sameCohort ? response.data : null;
+  const defense = query.direction === "defense";
+  function update(patch) { setSettings(current => ({ ...current, ...patch })); }
+  function applyRange(text) {
+    try {
+      const range = parseTrophyRange(text);
+      setError(""); setInput(text);
+      update({ minTrophies: range.minTrophies, maxTrophies: range.maxTrophies, strategy: undefined, page: 1 });
+    } catch (e) { setError(e.message); }
+  }
+  const bands = (response?.data?.bands || []).filter(b => b.players > 0).toSorted((a,b) => b.players - a.players)
+    .slice(0, 3).sort((a,b) => a.min - b.min);
+  const chartRows = useMemo(() => (data?.strategies || []).filter(s => s.strategy && s.scoredCount > 0)
+    .sort((a,b) => b.scoredCount - a.scoredCount), [data?.strategies]);
+  const caption = data?.from && data?.to ? data.from === data.to ? data.from : data.from + " 至 " + data.to : null;
+  return <div className="ranked-overview band-overview">
+    <div className="band-tools">
+      <form className="band-input" onSubmit={event => { event.preventDefault(); applyRange(input); }}>
+        <label>杯数范围<input aria-label="杯数范围" placeholder="例如 5050–5060" value={input} onChange={e => setInput(e.target.value)}/></label>
+        <button type="submit">筛选</button>
+      </form>
+      <div className="band-presets" role="group" aria-label="常见杯段">
+        <button type="button" aria-pressed={query.minTrophies == null} onClick={() => applyRange("")}>全部</button>
+        {bands.map(b => <button key={b.min} type="button" aria-pressed={query.minTrophies === b.min && query.maxTrophies === b.max}
+          onClick={() => applyRange(b.min + "–" + b.max)}>{b.min}–{b.max}</button>)}
+      </div>
+      <Directions value={query.direction} onChange={direction => update({ direction, page: 1, strategy: undefined })}/>
+    </div>
+    {error && <p role="alert" className="feedback error">{error}</p>}
+    {pending && <p role="status" className="history-coverage">正在读取杯段数据…</p>}
+    {!pending && response?.error && <p role="alert" className="feedback error">{response.error} <button type="button" onClick={() => update({})}>重试</button></p>}
+    {data && <>
+      <p className="history-coverage">杯数采样 {data.observedAt ? formatTime(data.observedAt) : data.date}
+        {data.basis === "baseline" && " · 结算后基准"} · {caption ? "战报联赛日 " + caption : "暂无归档战报"}</p>
+      <dl className="band-readings">
+        <div><dt>{rangeText(query)} · 样本玩家</dt><dd>{scoreText(data.cohortPlayers)} <small>/ {scoreText(data.samplePlayers)} 人</small></dd></div>
+        <div><dt>{defense ? "已收录来袭" : "已收录进攻"}</dt><dd>{scoreText(data.battles)} <small>场</small></dd></div>
+        <div><dt>{defense ? "来袭最多" : "出场最多"}</dt><dd>{chartRows[0]?.strategy || "—"} <small>{chartRows[0] && rate(chartRows[0].scoredCount, data.identifiedScored)}</small></dd></div>
+        <div><dt>{defense ? "被三星率" : "进攻三星率"}</dt><dd>{rate(data.threeStars, data.scored)}</dd></div>
+      </dl>
+      {chartRows.length ? <OverviewStrategyChart key={[date,query.minTrophies,query.maxTrophies,query.direction].join("/")}
+        strategies={chartRows} total={data.identifiedScored} defense={defense}
+        onLookupPlayer={onLookupPlayer} onSelectStrategy={strategy => update({ strategy, page: 1 })}
+        onArchivePlayer={(player, strategy, direction) => setChartPlayer({ row: { tag: player.playerTag, name: player.playerName }, initialDirection: direction, strategy })}/> :
+        <p className="empty-card">这个杯段暂无已识别流派且有星数的{defense ? "来袭" : "进攻"}记录。</p>}
+      <BandRoster data={data} query={query} revision={revision} pending={pending} update={update} onLookupPlayer={onLookupPlayer}/>
+      {chartPlayer && <ArchivedPlayerDialog {...chartPlayer} date={data.date} from={data.from} to={data.to} revision={revision}
+        onClose={() => setChartPlayer(null)} onLookupPlayer={onLookupPlayer}/>}
+    </>}
+    <RankBandObservation files={files} revision={revision} onLookupPlayer={onLookupPlayer}/>
+  </div>;
+}

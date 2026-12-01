@@ -21,7 +21,7 @@ function ThemeSelect() {
   </label>;
 }
 
-const sections = { overview: "总览", villages: "常用村庄", global: "全球榜", regional: "地区榜", history: "历史统计" };
+const sections = { overview: "Top 200 总览", history: "万人杯段", villages: "常用村庄", global: "全球榜", regional: "地区榜" };
 const emptyAccounts = { accounts: [], selectedTag: "", hasDeveloperToken: false };
 
 function errorMessage(error, secrets = []) {

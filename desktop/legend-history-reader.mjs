@@ -6,7 +6,7 @@ const modulePath = fileURLToPath(new URL("./legend-history-task.mjs", import.met
 export function createLegendHistoryReader(directory) {
   const workers = new Map();
   function read(operation, input) {
-    const group = operation === "rosterCsv" ? "players" : operation === "strategyCsv" ? "query" : operation;
+    const group = ({rosterCsv:"players",strategyCsv:"query",bandCsv:"band"})[operation] ?? operation;
     let worker = workers.get(group);
     if (!worker) {
       const child = utilityProcess.fork(modulePath, [], { serviceName: "传奇历史统计" });
@@ -27,7 +27,7 @@ export function createLegendHistoryReader(directory) {
         if (ok) job?.resolve(value);
         else job?.reject(new Error(error));
         // Roster pages reuse their player index; analysis reuses its range's deduplicated events.
-        if ((group === "dates" || group === "trend") && !jobs.size) {
+        if (["dates","trend","rankBand"].includes(group) && !jobs.size) {
           if (workers.get(group) === worker) workers.delete(group);
           child.kill();
         }

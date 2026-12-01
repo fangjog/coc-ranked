@@ -139,11 +139,14 @@ function createWindow(database, storageWarnings) {
   });
   bind(window, "coc:legend-sample-dates", () => history.read("dates"));
   bind(window, "coc:legend-sample-players", input => history.read("players", input));
+  bind(window, "coc:legend-band-overview", input => history.read("band", input));
+  bind(window, "coc:legend-rank-band", () => history.read("rankBand"));
   bind(window, "coc:legend-sample-trend", input => history.read("trend", input));
   bind(window, "coc:legend-sample-query", input => history.read("query", input));
   bind(window, "coc:legend-sample-csv", async (view, input) => {
-    if (view !== "players" && view !== "strategies") throw new Error("请选择要导出的历史视图。");
-    const file = await history.read(view === "players" ? "rosterCsv" : "strategyCsv", input);
+    const operations = new Map([["players","rosterCsv"],["strategies","strategyCsv"],["bandPlayers","bandCsv"]]);
+    if (!operations.has(view)) throw new Error("请选择要导出的历史视图。");
+    const file = await history.read(operations.get(view), input);
     return saveFile(window, file.text, file.name, "csv", "CSV 表格");
   });
   bind(window, "coc:legend-sample-sync", latestOnly => downloadLegendHistory(historyDirectory, { latestOnly: latestOnly === true }));

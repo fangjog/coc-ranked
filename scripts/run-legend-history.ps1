@@ -18,6 +18,10 @@ try {
   $ErrorActionPreference = 'Continue'
   & $electron @launchArgs 2>&1 | ForEach-Object { $_.ToString() } | Out-File -LiteralPath $log -Encoding utf8 -Append
   $exitCode = $LASTEXITCODE
+  if ($exitCode -eq 0 -and $Mode -eq 'Baseline') {
+    & $electron $entry '--rank-band' '--publish' 2>&1 | ForEach-Object { $_.ToString() } | Out-File -LiteralPath $log -Encoding utf8 -Append
+    $exitCode = $LASTEXITCODE
+  }
 } finally {
   Pop-Location
 }

@@ -23,6 +23,45 @@
 .history-trend { margin-block: 12px; }
 .history-trend .trophy-positive { color: var(--positive); }
 .history-trend .trophy-negative { color: var(--negative); }
+.band-tools, .band-heading, .band-paging, .band-presets, .band-input, .band-input label {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 7px;
+}
+.band-tools { gap: 10px 18px; border-block: 1px solid var(--line); padding: 10px 0; margin-bottom: 10px; }
+.band-input label { width: auto; font-weight: 600; }
+.band-input input { width: 145px; min-height: 33px; }
+.band-presets { gap: 3px; }
+.band-presets button { background: transparent; border-color: transparent; min-height: 28px; padding: 2px 7px; }
+.band-presets button[aria-pressed="true"] { background: var(--hover); color: var(--blue-strong); }
+.band-tools > .metric-control, .band-paging { margin-left: auto; }
+.band-readings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin: 12px 0; background: var(--surface);
+  border: 1px solid var(--overview-line); border-radius: 8px; overflow: hidden; }
+.band-readings > div { padding: 13px 16px; }
+.band-readings > div + div { border-left: 1px solid var(--overview-line); }
+.band-readings dt, .band-heading small { font-size: 13px; color: var(--muted); font-weight: 500; }
+.band-readings dd { font-size: clamp(19px,2.2cqw,29px); line-height: 1.3; font-weight: 700; margin: 4px 0 0; }
+.band-readings small { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.band-heading { margin: 14px 0 8px; }
+.band-paging { color: var(--muted); font-size: 13px; }
+.band-table-scroll { overflow-x: auto; }
+.band-table { min-width: 670px; }
+.band-table > tbody > tr > :nth-child(2), .band-table > thead > tr > :nth-child(2),
+.band-table > tbody > tr > :nth-child(4), .band-table > thead > tr > :nth-child(4) { text-align: left; }
+.band-table > tbody > tr > td[colspan] { text-align: left; white-space: normal; background: var(--bg); }
+.archive-player-report { padding: 4px 8px 10px; }
+.archive-player-report h4 { margin: 0; }
+.band-player-dialog { width: min(850px, 92vw); max-height: 80vh; overflow: auto; background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.band-player-dialog::backdrop { background: rgb(10 35 50 / .45); }
+.band-dialog-close { float: right; }
+.archive-player-report .legend-table { width: 100%; }
+.rank-band-observation { margin-top: 18px; }
+.rank-band-source { display: inline-flex; align-items: center; gap: 8px; width: auto; }
+@media (max-width: 720px) {
+  .band-readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .band-readings > div:nth-child(3) { border-left: 0; }
+  .band-readings > div:nth-child(n+3) { border-top: 1px solid var(--overview-line); }
+  .band-paging, .band-tools > .metric-control { margin-left: 0; }
+}
 @media (max-width: 680px) {
   .history-results .battle-summary { grid-template-columns: 1fr 1fr; }
 }

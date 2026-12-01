@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { formatTime } from "./battle-time.mjs";
 import LegendSampleRoster from "./LegendSampleRoster.jsx";
+import LegendBandOverview from "./LegendBandOverview.jsx";
 import LegendSampleTrend from "./LegendSampleTrend.jsx";
 import HistoryCsvButton from "./HistoryCsvButton.jsx";
 import "./legend-sample-history.css";
@@ -158,7 +158,7 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
   const [revision, setRevision] = useState(0);
   const [catalog, setCatalog] = useState(null);
   const [sync, setSync] = useState(null);
-  const [view, setView] = useState("players");
+  const [view, setView] = useState("overview");
   const [player, setPlayer] = useState(null);
   const [cohort, setCohort] = useState(null);
   const triedAutoSync = useRef(false);
@@ -187,15 +187,13 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
       setRevision(x => x + 1);
     } catch (e) { setSync({ error: e.message || "从 GitHub 同步归档失败。" }); }
   }
-  return <section className="legend-history" aria-label="历史统计">
+  return <section className="legend-history" aria-label="万人杯段总览">
     <header className="legend-board-header">
-      <div><h2>传奇 I · 历史统计</h2>{reportDay && <p className="history-coverage">
-        最近{reportDay.baselineOnly ? "基准采样" : "战报采样"} {formatTime(reportDay.finishedAt || reportDay.startedAt)}（北京时间）
-        {" · "}样本 {number.format(reportDay.baselineOnly ? reportDay.baselineReports : reportDay.players)} 人
-        {!reportDay.baselineOnly && <> · 成功读取战报 {number.format(reportDay.reports)} 人</>} · 已存 {catalog.files.length} 个联赛日
-        {" · "}{(catalog.files.reduce((n, file) => n + file.bytes + (file.baselineBytes || 0), 0) / 1048576).toLocaleString("zh-CN", { maximumFractionDigits: 2 })} MiB
-      </p>}</div>
+      <h2>{view === "overview" ? "传奇 I · 万人杯段总览" : "传奇 I · 历史查询"}</h2>
       <div className="legend-board-controls">
+        {latest && <button type="button" onClick={() => { setView(view === "overview" ? "players" : "overview"); setPlayer(null); setCohort(null); }}>
+          {view === "overview" ? "历史与名次查询" : "返回杯段总览"}
+        </button>}
         <button type="button" disabled={busy || sync?.busy} onClick={() => setRevision(x => x + 1)}>刷新本地</button>
         <button type="button" disabled={sync?.busy} onClick={() => synchronize(false)}>{sync?.busy ? "同步中…" : "同步归档"}</button>
       </div>
@@ -205,7 +203,8 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
     {busy && <p role="status">正在读取归档目录…</p>}
     {!busy && catalog?.error && <p className="feedback error" role="alert">{catalog.error}</p>}
     {!busy && catalog?.files?.length === 0 && <div className="empty-card"><p>本机暂无传奇 I 采集归档。</p></div>}
-    {latest && <>
+    {latest && <div hidden={view !== "overview"}><LegendBandOverview date={latest.date} files={catalog.files} revision={catalog.revision} onLookupPlayer={onLookupPlayer}/></div>}
+    {latest && view !== "overview" && <>
       <div role="group" aria-label="历史视图" className="metric-control history-tabs">
         <button type="button" aria-pressed={view === "players"} onClick={() => { setView("players"); setPlayer(null); setCohort(null); }}>玩家名册</button>
         <button type="button" aria-pressed={view === "analysis"} onClick={() => { setView("analysis"); setPlayer(null); setCohort(null); }}>流派统计</button>

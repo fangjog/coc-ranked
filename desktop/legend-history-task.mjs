@@ -1,7 +1,8 @@
-import { listLegendSamples, queryLegendSamples, queryLegendSamplePlayers } from "../legend-sample-archive.mjs";
-import { rosterCsv, strategyCsv } from "./legend-history-csv.mjs";
+import { listLegendSamples, queryLegendSamples, queryLegendSamplePlayers, queryLegendBandOverview } from "../legend-sample-archive.mjs";
+import { bandCsv, rosterCsv, strategyCsv } from "./legend-history-csv.mjs";
 
-const operations = { dates: listLegendSamples, query: queryLegendSamples, players: queryLegendSamplePlayers, rosterCsv, strategyCsv };
+const operations = { dates: listLegendSamples, query: queryLegendSamples, players: queryLegendSamplePlayers, band:queryLegendBandOverview,
+  rankBand: async directory => (await import("../legend-sample-rank-band.mjs")).readLatestRankBand(directory), rosterCsv, strategyCsv, bandCsv };
 process.parentPort.on("message", async ({ data: { id, operation, directory, input } }) => {
   try {
     const read = operation === "trend" ? (await import("../legend-sample-trend.mjs")).queryLegendSampleTrend : operations[operation];

@@ -10,7 +10,8 @@ import { legendDayNumber } from '../insights.mjs';
 // is needed in this headless profile; the saved token is read from SQLite.
 const profile = resolve(process.env.COC_RANKED_USER_DATA || join(process.env.APPDATA, 'coc-ranked'));
 const directory = join(profile, 'legend-history');
-const mode = process.argv.includes('--baseline') ? 'baseline' : process.argv.includes('--publish-only') ? 'publisher' : 'collector';
+const mode = process.argv.includes('--baseline') ? 'baseline' : process.argv.includes('--publish-only') ? 'publisher'
+  : process.argv.includes('--rank-band') ? 'rank-band' : 'collector';
 const runtime = resolve(process.env.LOCALAPPDATA || profile, 'coc-ranked-history-runner', mode);
 mkdirSync(runtime, {recursive:true});
 app.setPath('userData', runtime);
@@ -67,7 +68,7 @@ async function main() {
   const work = join(directory, '.work');
   mkdirSync(work, { recursive: true });
   const baseline = process.argv.includes('--baseline');
-  const guard = new DatabaseSync(join(work, baseline ? 'baseline-lock.sqlite' : 'collector-lock.sqlite'));
+  const guard = new DatabaseSync(join(work, mode + '-lock.sqlite'));
   try {
     guard.exec('BEGIN IMMEDIATE');
   } catch (error) {
@@ -77,6 +78,13 @@ async function main() {
     return;
   }
   try {
+    if (mode === 'rank-band') {
+      const { collectRankBand } = await import('../legend-sample-rank-band.mjs');
+      const sample = await collectRankBand({ token, directory, onProgress: progress => log('rank-band', progress) });
+      log('rank-band-complete', { date: sample.date, players: sample.players.length, distinctRanks: sample.distinctRanks });
+      if (process.argv.includes('--publish')) await publish();
+      return;
+    }
     const runDate = new Date(legendDayNumber(Date.now()) * 86_400_000).toISOString().slice(0, 10);
     let lastLog = 0;
     const options = {
