@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "tag": "legend-data-2026-12",
+      "name": "2026-12-01_20261201T061416071Z_cd4ada6501ed131922336f7eed9e608b8b61cc87059573be813836f08a2e03cb.rank-band-5000-5100.ndjson.gz",
+      "size": 850,
+      "date": "2026-12-01",
+      "fileName": "2026-12-01.rank-band-5000-5100.ndjson.gz",
+      "finishedAt": "2026-12-01T06:14:16.071Z",
+      "players": 9,
+      "distinctRanks": 9
+    }
+  ]
+}
