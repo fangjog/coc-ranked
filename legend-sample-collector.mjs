@@ -9,9 +9,11 @@ import { classifyBattleArmy } from './analytics.mjs';
 import { reconcileLegendObservations } from './legend-sample-battles.mjs';
 import { legendDayNumber } from './insights.mjs';
 
-function checkpointFile(outputDir, runDate) {
+function checkpointFile({ outputDir, runDate, settledBattleDate }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(runDate)) throw new Error('采集日期应为 YYYY-MM-DD。');
-  return path.join(outputDir, '.work', runDate + '.sqlite');
+  if (settledBattleDate != null && settledBattleDate !== new Date(Date.parse(runDate) - 86_400_000).toISOString().slice(0, 10))
+    throw new Error('结算战报仅接受采集联赛日的前一个联赛日。');
+  return path.join(outputDir, '.work', runDate + (settledBattleDate ? '.settled.sqlite' : '.sqlite'));
 }
 
 function checkDay(options) {
@@ -24,7 +26,7 @@ function checkDay(options) {
 
 function openCheckpoint(options) {
   const epoch = checkDay(options);
-  const file = checkpointFile(options.outputDir, options.runDate);
+  const file = checkpointFile(options);
   mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`
@@ -166,9 +168,9 @@ function count(value, min = 0) {
   return Number.isSafeInteger(value) && value >= min ? value : null;
 }
 
-function playerReader(token, network, startedAt) {
+function playerReader(token, network, startedAt, settledDayOnly) {
   const request = apiRequest(token, network.fetchImpl, 0);
-  const getLog = createLegendBattleLogCollector({ token }, { ...network, now: new Date(startedAt) });
+  const getLog = createLegendBattleLogCollector({ token }, { ...network, now: new Date(startedAt), settledDayOnly });
   return async seed => {
     const { tag } = seed;
     let profile;
@@ -222,7 +224,7 @@ function mergeHits(battles, row) {
   hit.defenseObserved ||= row.defenseObserved;
 }
 
-function checkpointState(db, runDate, target) {
+function checkpointState(db, runDate, target, settledBattleDate) {
   const meta = key => db.prepare('SELECT value FROM meta WHERE key=?').get(key)?.value;
   const startedAt = meta('startedAt');
   if (new Date(legendDayNumber(Date.parse(startedAt)) * 86_400_000).toISOString().slice(0, 10) !== runDate) {
@@ -259,34 +261,36 @@ function checkpointState(db, runDate, target) {
       finishedAt = players.reduce((latest, p) => p.observedAt > latest ? p.observedAt : latest, meta('lastReportAt') ?? startedAt);
     }
     return { runDate, startedAt, finishedAt, locations, players, battles: rows,
+      ...(settledBattleDate && { settledBattleDate, settledComplete: Number(meta('settledCollected')) >= target && players.length >= target }),
       stats: { ...stats(), battles: rows.length, reportsOk: players.filter(x => x.reportOk).length, reachedTarget: players.length >= target } };
   }
   return { seeds, startedAt, checked, players, opponents, useResult, stats, result };
 }
 
-export function readPartialLegendSample({ outputDir, runDate, target = 10_000 }) {
+export function readPartialLegendSample(options) {
+  const { runDate, target = 10_000, settledBattleDate } = options;
   if (!count(target, 1)) throw new Error('采集目标人数应为正整数。');
-  const file = checkpointFile(outputDir, runDate);
+  const file = checkpointFile(options);
   if (!existsSync(file)) return null;
   const db = new DatabaseSync(file, {readOnly:true});
   try {
     db.exec('BEGIN');
-    const state = checkpointState(db, runDate, target);
+    const state = checkpointState(db, runDate, target, settledBattleDate);
     return state.players.length ? state.result() : null;
   } finally { db.close(); }
 }
 
 export async function collectLegendSample(options) {
-  const { token, runDate, target = 10_000, concurrency = 8, onProgress } = options;
+  const { token, runDate, settledBattleDate, target = 10_000, concurrency = 8, onProgress } = options;
   if (!count(target, 1)) throw new Error('采集目标人数应为正整数。');
   let db, state;
   try {
     const network = sampleNetwork(options);
     db = openCheckpoint(options);
     await readBoards(db, options, network);
-    state = checkpointState(db, runDate, target);
+    state = checkpointState(db, runDate, target, settledBattleDate);
     const { seeds, startedAt, checked, players, opponents, useResult, stats } = state;
-    const getPlayer = playerReader(token, network, startedAt);
+    const getPlayer = playerReader(token, network, startedAt, Boolean(settledBattleDate));
     const save = db.prepare('INSERT OR REPLACE INTO reports VALUES (?, ?, ?)');
     const noteLast = db.prepare("INSERT OR REPLACE INTO meta VALUES ('lastReportAt', ?)");
     const collect = async (phase, candidates) => {
@@ -315,7 +319,10 @@ export async function collectLegendSample(options) {
       if (!candidates.length) break;
       await collect('opponents', candidates);
     }
-    return state.result(new Date((options.clock ?? Date.now)()).toISOString());
+    const finishedAt = new Date(checkDay(options)).toISOString();
+    if (settledBattleDate && players.length >= target)
+      db.prepare("INSERT INTO meta VALUES ('settledCollected', ?) ON CONFLICT(key) DO UPDATE SET value=max(CAST(value AS INTEGER),excluded.value+0)").run(players.length);
+    return state.result(finishedAt);
   } catch (error) {
     // An upstream failure can be reported and the current dated sample published in the same run.
     try {

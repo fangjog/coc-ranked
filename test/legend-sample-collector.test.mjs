@@ -6,6 +6,50 @@ import path from 'node:path';
 import { collectLegendSample, readPartialLegendSample, seedLegendSample } from '../legend-sample-collector.mjs';
 import { legendDayNumber } from '../insights.mjs';
 
+test('13点结算仅归档刚结束的一天，实时断点独立，结算断点可续采', async t => {
+  const now = Date.parse('2026-12-02T05:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const outputDir = await mkdtemp(path.join(os.tmpdir(), 'legend-settled-'));
+  t.after(() => rm(outputDir, { recursive: true, force: true }));
+  const runDate = '2026-12-02', settledBattleDate = '2026-12-01';
+  const tier = { id: 105000036 };
+  const times = ['2026-12-01T04:59:59Z','2026-12-01T05:00:00Z',
+    '2026-12-02T04:59:59Z','2026-12-02T05:00:00Z'];
+  const calls = [];
+  const routes = {
+    '/locations': {items:[]},
+    '/locations/global/rankings/players': {items:['#PP0','#PP1'].map((tag,i) =>
+      ({tag, name:tag, rank:i+1, trophies:5050, leagueTier:tier}))},
+    '/players/#PP0/battlelog': {items:times.map((battleTimestamp,i) => ({
+      attack:i%2===0, opponentPlayerTag:'#QQ'+i, battleType:'legend', battleTimestamp,
+      stars:2, destructionPercentage:90, trophies:20,
+    }))},
+    '/players/#PP1/battlelog': {items:[]},
+  };
+  const options = { token:'fixture', runDate, outputDir, target:2, concurrency:1, requestIntervalMs:0,
+    fetchImpl: async url => {
+      const route = decodeURIComponent(new URL(url).pathname).slice(3);
+      calls.push(route);
+      assert.ok(routes[route],route);
+      return Response.json(routes[route]);
+    }};
+  const normal = await collectLegendSample(options);
+  assert.equal(normal.battles.length,3);
+  const settled = {...options,settledBattleDate};
+  assert.equal(readPartialLegendSample(settled),null);
+  await assert.rejects(collectLegendSample({...settled,onProgress:p => {
+    if (p.players===1) throw new Error('模拟中断');
+  }}), error => error.partialSample.settledComplete===false);
+  assert.equal(readPartialLegendSample(settled).players.length,1);
+  const result=await collectLegendSample(settled);
+  assert.deepEqual(result.battles.map(b=>b.timestamp).sort(), times.slice(1,3).map(s=>new Date(s).toISOString()));
+  assert.deepEqual([result.settledBattleDate,result.settledComplete,readPartialLegendSample(settled).settledComplete],
+    [settledBattleDate,true,true]);
+  assert.equal(calls.filter(route=>route==='/players/#PP0/battlelog').length,2);
+  assert.equal(readPartialLegendSample(options).battles.length,3);
+  assert.throws(()=>readPartialLegendSample({...settled,settledBattleDate:'2026-11-30'}),/前一个联赛日/);
+});
+
 test('sample checkpoints combine official board ranks, expand through Legend logs, and resume without refetching', async t => {
   const outputDir = await mkdtemp(path.join(os.tmpdir(), 'legend-sample-test-'));
   t.after(() => rm(outputDir, { recursive: true, force: true }));

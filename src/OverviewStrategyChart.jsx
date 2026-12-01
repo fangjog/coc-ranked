@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ArmyLineup, { ArmyAttribution, ArmyTroopPreview } from "./ArmyLineup.jsx";
 import { styleColors } from "./strategy-search.mjs";
 import "./overview-strategy-chart.css";
@@ -6,43 +6,55 @@ import "./overview-strategy-chart.css";
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const number = new Intl.NumberFormat("zh-CN");
 
-function WinnerToggle({ players, expanded, listId, onToggle }) {
+function WinnersButton({ players, strategy, onOpen }) {
   return <>{percent.format(players[0].threeStarRate)}
-    <button type="button" className="overview-winners-toggle" aria-expanded={expanded} aria-controls={expanded ? listId : undefined}
-      onClick={onToggle}>{number.format(players.length)} {players.length > 1 ? "人并列" : "人"} {expanded ? "▴" : "▾"}</button>
+    <button type="button" className="overview-winners-toggle" aria-haspopup="dialog"
+      aria-label={`${strategy} · 查看 ${number.format(players.length)} 名最高三星率玩家`}
+      onClick={() => onOpen(strategy)}>{number.format(players.length)} {players.length > 1 ? "人并列" : "人"} <span aria-hidden="true">›</span></button>
   </>;
 }
 
-function HighestRatePlayers({ players, strategy, onLookupPlayer, onArchivePlayer, id }) {
+function HighestRatePlayers({ players, strategy, onLookupPlayer, onArchivePlayer, onClose }) {
+  const ref = useRef(null);
+  const scroller = useRef(null);
+  const titleId = useId();
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const pages = Math.ceil(players.length / pageSize);
   const current = Math.min(page, pages);
   const start = (current - 1) * pageSize;
-  return <section id={id} className="overview-leader-list" aria-label={strategy + "最高三星率玩家"}>
-    <div className="overview-leader-heading">
-      <h5>{strategy} · 最高三星率玩家</h5>
-      {pages > 1 && <div className="overview-leader-pages">
-        <button type="button" disabled={current === 1} onClick={() => setPage(current - 1)}>上一页</button>
-        <span>{current} / {pages}</span>
-        <button type="button" disabled={current === pages} onClick={() => setPage(current + 1)}>下一页</button>
-      </div>}
-    </div>
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  useLayoutEffect(() => { scroller.current.scrollTop = 0; }, [current]);
+  return <dialog ref={ref} className="overview-leader-dialog" aria-labelledby={titleId}
+    onCancel={event => { event.preventDefault(); onClose(); }}>
+    <header className="overview-leader-heading">
+      <div><h4 id={titleId}>{strategy} · 最高三星率玩家</h4>
+        <p><strong>{percent.format(players[0].threeStarRate)}</strong><span>{number.format(players.length)} 名玩家</span></p></div>
+      <button type="button" className="overview-leader-close" aria-label="关闭名单" onClick={onClose}>×</button>
+    </header>
+    <div ref={scroller} className="overview-leader-scroll">
     <table><thead><tr><th scope="col">玩家</th><th scope="col">三星场次 / 有效进攻</th></tr></thead>
       <tbody>{players.slice(start, start + pageSize).map(player => <tr key={player.playerTag}>
         <th scope="row"><button className="legend-player-button" type="button" disabled={!onLookupPlayer && !onArchivePlayer}
           onClick={() => onLookupPlayer ? onLookupPlayer(player.playerTag) : onArchivePlayer?.(player, strategy, "attack")}>
-          {player.playerName || player.playerTag}</button>
-          {player.playerName && player.playerName !== player.playerTag && <small>{player.playerTag}</small>}</th>
+          <span>{player.playerName || player.playerTag}</span>
+          {player.playerName && player.playerName !== player.playerTag && <small>{player.playerTag}</small>}</button></th>
         <td>{number.format(player.threeStarCount)} / {number.format(player.scoredCount)}</td>
       </tr>)}</tbody>
-    </table>
-  </section>;
+    </table></div>
+    {pages > 1 && <footer className="overview-leader-pages">
+      <button type="button" disabled={current === 1} onClick={() => setPage(current - 1)}>上一页</button>
+      <span aria-live="polite">{current} / {pages}</span>
+      <button type="button" disabled={current === pages} onClick={() => setPage(current + 1)}>下一页</button>
+    </footer>}
+  </dialog>;
 }
 
-function StrategyDetails({ entry, total, id, onLookupPlayer, onArchivePlayer, defense }) {
-  const [expanded, setExpanded] = useState(false);
-  const listId = useId();
+function StrategyDetails({ entry, total, id, onLookupPlayer, onArchivePlayer, onShowWinners, defense }) {
   const leader = entry.topPlayers[0];
   const winners = entry.highestRatePlayers;
   const lineups = entry.lineups ?? [];
@@ -58,15 +70,13 @@ function StrategyDetails({ entry, total, id, onLookupPlayer, onArchivePlayer, de
         <div><dt>三星率</dt><dd>{percent.format(entry.threeStarRate)}
           <small>{number.format(entry.threeStarCount)} / {number.format(entry.scoredCount)} 场三星</small></dd></div>
         {!defense && (winners?.length > 0 ? <div className="overview-strategy-leader"><dt>最高三星率</dt><dd>
-          <WinnerToggle players={winners} expanded={expanded} listId={listId} onToggle={() => setExpanded(open => !open)}/>
+          <WinnersButton players={winners} strategy={entry.strategy} onOpen={onShowWinners}/>
         </dd></div> : leader && <div className="overview-strategy-leader"><dt>流派第一</dt><dd>
           <button className="legend-player-button" type="button" disabled={!onLookupPlayer && !onArchivePlayer}
             onClick={() => onLookupPlayer ? onLookupPlayer(leader.playerTag) : onArchivePlayer?.(leader, entry.strategy, "attack")}>{leader.playerName || leader.playerTag}</button>
           <small>{leader.threeStarCount} / {leader.scoredCount} 场三星</small></dd></div>)}
       </dl>
     </div>
-    {expanded && !defense && winners?.length > 0 && <HighestRatePlayers id={listId} players={winners} strategy={entry.strategy}
-      onLookupPlayer={onLookupPlayer} onArchivePlayer={onArchivePlayer}/>}
     {lineups.length ? <div className="overview-strategy-armies">
       <h5>实战配兵</h5>
       {lineups.map(sample => <div key={sample.playerTag + ":" + JSON.stringify(sample.army)} className="overview-strategy-army">
@@ -81,9 +91,7 @@ function StrategyDetails({ entry, total, id, onLookupPlayer, onArchivePlayer, de
   </section>;
 }
 
-function AllStrategies({ rows, total, id, defense, onSelect, onLookupPlayer, onArchivePlayer }) {
-  const [expandedName, setExpandedName] = useState(null);
-  const listId = useId();
+function AllStrategies({ rows, total, id, defense, onSelect, onShowWinners }) {
   const threeStars = rows.reduce((sum, row) => sum + row.threeStarCount, 0);
   return <section id={id} className="overview-strategy-details" aria-label="全部流派">
     <div className="overview-all-heading"><h4>全部流派</h4>
@@ -92,18 +100,13 @@ function AllStrategies({ rows, total, id, defense, onSelect, onLookupPlayer, onA
     <div className="overview-all-scroll"><table className="overview-all-table">
       <thead><tr><th scope="col">流派</th><th scope="col">{defense ? "遇到该流派的玩家" : "使用玩家"}</th><th scope="col">有效进攻</th>
         <th scope="col">出场率</th><th scope="col">三星率</th>{!defense && <th scope="col">最高三星率</th>}</tr></thead>
-      <tbody>{rows.map(row => {
-        const expanded = row.strategy === expandedName;
-        return <Fragment key={row.strategy}><tr>
+      <tbody>{rows.map(row => <tr key={row.strategy}>
           <th scope="row"><button className="legend-player-button" type="button" onClick={() => onSelect(row.strategy)}>{row.strategy}</button></th>
           <td>{number.format(row.playerCount)}</td><td>{number.format(row.scoredCount)}</td>
           <td>{percent.format(row.scoredCount / total)}</td><td>{percent.format(row.threeStarRate)}</td>
-          {!defense && <td>{row.highestRatePlayers?.length ? <WinnerToggle players={row.highestRatePlayers} expanded={expanded}
-            listId={listId} onToggle={() => setExpandedName(expanded ? null : row.strategy)}/> : "—"}</td>}
-        </tr>{expanded && row.highestRatePlayers?.length > 0 && <tr><td colSpan={6}>
-          <HighestRatePlayers id={listId} strategy={row.strategy} players={row.highestRatePlayers} onLookupPlayer={onLookupPlayer} onArchivePlayer={onArchivePlayer}/>
-        </td></tr>}</Fragment>;
-      })}</tbody>
+          {!defense && <td>{row.highestRatePlayers?.length ? <WinnersButton players={row.highestRatePlayers}
+            strategy={row.strategy} onOpen={onShowWinners}/> : "—"}</td>}
+        </tr>)}</tbody>
     </table></div>
   </section>;
 }
@@ -111,6 +114,7 @@ function AllStrategies({ rows, total, id, defense, onSelect, onLookupPlayer, onA
 export default function OverviewStrategyChart({ strategies, total, selectedStrategy, onOpenStrategies, onLookupPlayer, onSelectStrategy, onArchivePlayer, defense = false }) {
   const [metric, setMetric] = useState("usage");
   const [previewName, setPreviewName] = useState(null);
+  const [winnersName, setWinnersName] = useState(null);
   const plot = useRef(null);
   const detailsId = useId();
   const byRate = metric === "rate";
@@ -119,6 +123,7 @@ export default function OverviewStrategyChart({ strategies, total, selectedStrat
     : strategies, [byRate, strategies]);
   const controlled = selectedStrategy !== undefined;
   const selected = controlled ? rows.find(row => row.strategy === selectedStrategy) : rows.find(row => row.strategy === previewName) ?? rows[0];
+  const winners = winnersName && rows.find(row => row.strategy === winnersName)?.highestRatePlayers;
   if (!rows.length || !total) return null;
   const rateLabel = "三星率";
   const label = byRate ? rateLabel : "出场率";
@@ -184,11 +189,14 @@ export default function OverviewStrategyChart({ strategies, total, selectedStrat
         </div>
       </div>
     </div>
-    {selected ? <StrategyDetails key={selected.strategy} entry={selected} total={total} id={detailsId} onLookupPlayer={onLookupPlayer} onArchivePlayer={onArchivePlayer} defense={defense}/> :
-      <AllStrategies id={detailsId} rows={rows} total={total} defense={defense} onLookupPlayer={onLookupPlayer} onArchivePlayer={onArchivePlayer}
+    {selected ? <StrategyDetails key={selected.strategy} entry={selected} total={total} id={detailsId} onLookupPlayer={onLookupPlayer}
+      onArchivePlayer={onArchivePlayer} onShowWinners={setWinnersName} defense={defense}/> :
+      <AllStrategies id={detailsId} rows={rows} total={total} defense={defense} onShowWinners={setWinnersName}
         onSelect={name => {
           onSelectStrategy(name);
           Array.from(plot.current.querySelectorAll("button[data-strategy]")).find(button => button.dataset.strategy === name)?.focus();
         }}/>}
+    {!defense && winners?.length > 0 && <HighestRatePlayers key={winnersName} players={winners} strategy={winnersName}
+      onLookupPlayer={onLookupPlayer} onArchivePlayer={onArchivePlayer} onClose={() => setWinnersName(null)}/>}
   </section>;
 }

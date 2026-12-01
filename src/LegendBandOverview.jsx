@@ -166,7 +166,9 @@ export default function LegendBandOverview({ date, files, revision, onLookupPlay
   }
   const chartRows = useMemo(() => (data?.strategies || []).filter(s => s.strategy && s.scoredCount > 0)
     .sort((a,b) => b.scoredCount - a.scoredCount), [data?.strategies]);
-  const caption = data?.from && data?.to ? data.from === data.to ? data.from : data.from + " 至 " + data.to : null;
+  const settledDay = data?.settledBattleDate;
+  const caption = settledDay ? `已结算联赛日 ${settledDay} 13:00 至次日 13:00（北京时间）` :
+    data?.from && data?.to ? "近期战报联赛日 " + (data.from === data.to ? data.from : data.from + " 至 " + data.to) : "暂无归档战报";
   return <div className="ranked-overview band-overview">
     <div className="band-tools">
       <form className="band-input" aria-label="杯数范围" onSubmit={applyRange}>
@@ -181,7 +183,7 @@ export default function LegendBandOverview({ date, files, revision, onLookupPlay
     {!pending && response?.error && <p role="alert" className="feedback error">{response.error} <button type="button" onClick={() => update({})}>重试</button></p>}
     {data && <>
       <p className="history-coverage">杯数采样 {data.observedAt ? formatTime(data.observedAt) : data.date}
-        {data.basis === "baseline" && " · 结算后基准"} · {caption ? "战报联赛日 " + caption : "暂无归档战报"}</p>
+        {data.basis === "baseline" && " · 结算后基准"} · {caption}</p>
       <dl className="band-readings">
         <div><dt>{rangeText(query)} · 样本玩家</dt><dd>{scoreText(data.cohortPlayers)} <small>/ {scoreText(data.samplePlayers)} 人</small></dd></div>
         <div><dt>{defense ? "防守场次" : "进攻场次"}</dt><dd>{scoreText(data.battles)} <small>场</small></dd></div>

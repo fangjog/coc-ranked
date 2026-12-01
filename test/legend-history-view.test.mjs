@@ -8,7 +8,7 @@ test("weekly history keeps the fixed roster's ranks, trophy band and basis when 
     server: { middlewareMode: true, watch: null, ws: false },
   });
   t.after(() => vite.close());
-  const { makeHistoryQuery } = await vite.ssrLoadModule("/src/LegendSampleHistory.jsx");
+  const { makeHistoryQuery, defaultBattleBasis } = await vite.ssrLoadModule("/src/LegendSampleHistory.jsx");
   const { makeRosterQuery } = await vite.ssrLoadModule("/src/LegendSampleRoster.jsx");
   const { parseTrophyRange } = await vite.ssrLoadModule("/src/LegendBandOverview.jsx");
   assert.deepEqual(parseTrophyRange("5050", "5060"), { minTrophies: 5050, maxTrophies: 5060 });
@@ -22,6 +22,11 @@ test("weekly history keeps the fixed roster's ranks, trophy band and basis when 
   }
   const form = { date: "2026-12-01", rankType: "region", locationId: "7", basis: "baseline",
     minRank: "10", maxRank: "30", minTrophies: "5100", maxTrophies: "" };
+  const player = { date: form.date, basis: "baseline", tag: "#ABC" };
+  assert.equal(defaultBattleBasis({ date: "2026-11-30", hasBaseline: false }, player), "observation");
+  assert.equal(defaultBattleBasis({ date: "2026-11-30", hasBaseline: true }, player), "observation");
+  assert.equal(defaultBattleBasis(undefined, player), "observation");
+  assert.equal(defaultBattleBasis({ date: player.date, hasBaseline: true }, player), "baseline");
   const filter = makeRosterQuery(form);
   assert.deepEqual(filter, { date: form.date, rankType: "region", locationId: 7, basis: "baseline",
     minRank: 10, maxRank: 30, minTrophies: 5100 });

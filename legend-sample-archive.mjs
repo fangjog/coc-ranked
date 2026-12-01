@@ -260,6 +260,8 @@ export async function saveLegendSample(directory, sample) {
   const startedAt = utcInstant(sample.startedAt);
   const finishedAt = utcInstant(sample.finishedAt ?? startedAt);
   const date = leagueDate(startedAt);
+  if (sample.settledBattleDate != null && sample.settledBattleDate !== leagueDate(new Date(Date.parse(startedAt) - dayMs).toISOString()))
+    throw new Error('结算战报日期与实际采集时间不符。');
   const fileName = date + '.ndjson.gz';
   await mkdir(directory, { recursive: true });
   const path = join(directory, fileName);
@@ -274,7 +276,12 @@ export async function saveLegendSample(directory, sample) {
       if (error.code !== 'ENOENT') throw error;
     }
     for (const player of sample.players) add('p', playerRecord(player, finishedAt));
-    for (const hit of sample.battles) add('b', battleRecord(hit));
+    for (const hit of sample.battles) {
+      const row = battleRecord(hit);
+      if (sample.settledBattleDate && leagueDate(row[2]) !== sample.settledBattleDate)
+        throw new Error('结算战报包含目标联赛日以外的对战。');
+      add('b', row);
+    }
     reconcile();
     const coverage = db.prepare(`SELECT count(DISTINCT tag) players,
       count(DISTINCT CASE WHEN reportOk THEN tag END) reports,
@@ -301,6 +308,18 @@ export async function saveLegendSample(directory, sample) {
       startedAt: previous?.startedAt && previous.startedAt < startedAt ? previous.startedAt : startedAt,
       finishedAt: previous?.finishedAt && previous.finishedAt > finishedAt ? previous.finishedAt : finishedAt,
       target, ...coverage, ...events, sources, collection, locations: [...catalog.values()], playerFields, battleFields };
+    const settledBattleDate = sample.settledBattleDate ?? previous?.settledBattleDate;
+    if (settledBattleDate) {
+      // A rolling snapshot (or a partial retry) may share this observation date.
+      // Only players checked by the settlement pass count towards its completion.
+      const current = sample.settledBattleDate ? new Set(sample.players.map(p => playerTag(p.tag))).size : 0;
+      const prior = previous?.settledPlayers ?? 0;
+      const settledPlayers = Math.max(current, prior);
+      const sampleTarget = sample.stats?.target ?? sample.target;
+      const settledComplete = Boolean((previous?.settledComplete && prior === settledPlayers) ||
+        (sample.settledComplete && current === settledPlayers && sampleTarget > 0 && current >= sampleTarget));
+      Object.assign(header, { settledBattleDate, settledPlayers, settledComplete });
+    }
     await pipeline(packageLines(header, db), createGzip({ level: 6 }), createWriteStream(tempPath, { flags: 'wx' }));
     await rename(tempPath, path);
     headerCache.delete(path);
@@ -521,12 +540,15 @@ async function playerIndex(directory, date, summaries) {
   return value;
 }
 
-export async function listLatestPlayers(directory) {
+export async function listLatestPlayers(directory, { minPlayers = 1, throughDate } = {}) {
   const summaries = await listLegendSamples(directory);
-  const date = summaries.filter(s => !s.baselineOnly && s.players).map(s => s.latestObservationDate).sort().at(-1);
-  if (!date) return { date: null, players: [] };
-  const { rows } = await playerIndex(directory, date, summaries);
-  return { date, players: rows };
+  const dates = summaries.filter(s => s.players >= minPlayers && s.latestObservationDate &&
+    (!throughDate || s.latestObservationDate <= throughDate)).map(s => s.latestObservationDate);
+  for (const date of [...new Set(dates)].sort().reverse()) {
+    const { rows } = await playerIndex(directory, date, summaries);
+    if (rows.length >= minPlayers) return { date, players: rows };
+  }
+  return { date: null, players: [] };
 }
 
 export async function readLegendPlayerDay(directory, date, tag, summaries) {
@@ -626,11 +648,14 @@ async function analyzeBand(directory, input, exportAll) {
     rangeNumber(input.minRank,1),rangeNumber(input.maxRank,1)];
   if ((bounds[0] != null && bounds[1] != null && bounds[0] > bounds[1]) ||
     (bounds[2] != null && bounds[3] != null && bounds[2] > bounds[3])) throw new Error('范围下限超过上限。');
-  const fixedRange = !!(input.from || input.to);
+  // The package date identifies the roster. Its settled battle day starts at 13:00 the day before.
+  const settledBattleDate = summaries.find(s => s.date <= date && s.settledComplete && s.settledBattleDate)?.settledBattleDate;
+  const rangeEnd = input.to || input.from || settledBattleDate;
+  const fixedRange = Boolean(rangeEnd);
   const candidates = summaries.filter(s => s.fileName && s.earliestBattleDate);
-  let to = fixedRange ? validateDate(input.to || input.from) : candidates.filter(s => s.earliestBattleDate <= date)
+  let to = fixedRange ? validateDate(rangeEnd) : candidates.filter(s => s.earliestBattleDate <= date)
     .map(s => s.latestBattleDate < date ? s.latestBattleDate : date).sort().at(-1) ?? null;
-  let from = fixedRange ? validateDate(input.from || input.to) : to && new Date(Date.parse(to)-dayMs).toISOString().slice(0,10);
+  let from = fixedRange ? validateDate(input.from || to) : to && new Date(Date.parse(to)-dayMs).toISOString().slice(0,10);
   if (from > to) throw new Error('日期下限超过上限。');
   let selected = [], db;
   if (to) {
@@ -655,7 +680,7 @@ async function analyzeBand(directory, input, exportAll) {
     }
   }
   db ??= await rangeIndex(directory, [], [], true);
-  return bandResult(db, bandRosterCache.roster, { date, basis,
+  return bandResult(db, bandRosterCache.roster, { date, basis, settledBattleDate: from === to && from === settledBattleDate ? from : null,
     observedAt: basis === 'baseline' ? entry?.baselineStartedAt ?? null : entry?.startedAt ?? null, from,to },
     { ...input, playerTag:input.playerTag ? playerTag(input.playerTag) : null },bounds, exportAll);
 }

@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { copyFile, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 import { assetIdentity, fileDigest, historyBranch, historyRepository, localPackages, manifestFor } from '../legend-sample-github.mjs';
 
 const execute = promisify(execFile);
@@ -62,6 +64,24 @@ async function recordAsset(summary, tag, name) {
 export async function publishPendingSamples(directory, onPublished) {
   const spool = join(directory, '.work', 'publish');
   await mkdir(spool, { recursive: true });
+  const lock = new DatabaseSync(join(spool, 'publisher.sqlite'));
+  try {
+    // Collect and Baseline may finish together. The second publisher rescans
+    // after the first finishes; a process exit releases the SQLite lock.
+    for (;;) {
+      try { lock.exec('BEGIN IMMEDIATE'); break; }
+      catch (error) {
+        if (error.errcode !== 5) throw error;
+        await delay(500);
+      }
+    }
+    await publishPackages(directory, spool, onPublished);
+  } finally {
+    lock.close();
+  }
+}
+
+async function publishPackages(directory, spool, onPublished) {
   for (const summary of await localPackages(directory)) {
     const receipt = join(spool, summary.fileName + '.json');
     let previous;
@@ -70,10 +90,19 @@ export async function publishPendingSamples(directory, onPublished) {
     const source = join(directory, summary.fileName);
     const { mtimeMs } = await stat(source);
     if (previous?.mtimeMs === mtimeMs && previous.finishedAt === summary.finishedAt && previous.bytes === summary.bytes) continue;
-    const digest = await fileDigest(source);
+    // The collector replaces files atomically. Hash the same bytes that gh
+    // will upload even if a newer archive appears while publishing.
+    const staged = join(spool, 'attachment.part');
+    await copyFile(source, staged);
+    const digest = await fileDigest(staged);
+    const current = await stat(source);
+    if (current.size !== summary.bytes || current.mtimeMs !== mtimeMs) {
+      await unlink(staged);
+      throw new Error('采集期间更新了归档，请重试发布。');
+    }
     const { tag, name } = assetIdentity(summary, digest);
     const attachment = join(spool, name);
-    await copyFile(source, attachment);
+    await rename(staged, attachment);
     try {
       let release;
       try {

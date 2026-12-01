@@ -124,9 +124,14 @@ export function HistoryResults({ result, query }) {
   </div>;
 }
 
+export function defaultBattleBasis(file, player) {
+  if (player) return file?.hasBaseline && player.date === file.date && player.basis === "baseline" ? "baseline" : "observation";
+  return file?.baselineOnly ? "baseline" : "observation";
+}
+
 function ArchiveReport({ latest, revision, player, cohort, files }) {
   const [form, setForm] = useState(() => ({ mode: "day", anchor: latest, from: latest, to: latest, direction: "attack",
-    filter: "all", lower: "", upper: "", basis: player?.basis || (files.find(f => f.date === latest)?.baselineOnly ? "baseline" : "observation"), playerTag: player?.tag, cohort }));
+    filter: "all", lower: "", upper: "", basis: defaultBattleBasis(files.find(f => f.date === latest), player), playerTag: player?.tag, cohort }));
   const [query, setQuery] = useState(() => makeHistoryQuery(form));
   const [invalid, setInvalid] = useState("");
   const [state, setState] = useState(null);
@@ -174,6 +179,9 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
   const busy = catalog?.revision !== revision;
   const latest = catalog?.files?.[0];
   const reportDay = catalog?.files?.find(f => !f.baselineOnly) ?? latest;
+  const rosterDate = player?.date || cohort?.date || reportDay?.date;
+  const settled = catalog?.files?.find(f => f.date <= rosterDate && f.settledComplete && f.settledBattleDate);
+  const battleDate = settled?.settledBattleDate || (player || cohort ? rosterDate : reportDay?.latestBattleDate || rosterDate);
   useEffect(() => {
     if (!syncIfEmpty || catalog?.files?.length !== 0 || triedAutoSync.current) return;
     triedAutoSync.current = true;
@@ -223,7 +231,7 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
         </div>}
         {player && <LegendSampleTrend key={player.tag + player.date} player={player} revision={catalog.revision}/>}
         <ArchiveReport key={player?.tag || (cohort ? "cohort" : "all")} player={player} cohort={cohort}
-          latest={player?.date || cohort?.date || reportDay.date} files={catalog.files} revision={catalog.revision}/>
+          latest={battleDate} files={catalog.files} revision={catalog.revision}/>
       </>}
     </>}
   </section>;

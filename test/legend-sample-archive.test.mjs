@@ -26,6 +26,28 @@ async function directory(t) {
   return dir;
 }
 
+test('结算进度独立于同日滚动快照人数，重试不丢已归档的战斗或篡改杯数观察日',async t => {
+  const dir=await directory(t);
+  const settledBattleDate='2026-11-30';
+  const rolling=fixture({stats:{target:2}});
+  const original=await saveLegendSample(dir,rolling);
+  assert.equal(original.settledComplete,undefined);
+  const settled={...rolling,settledBattleDate,settledComplete:false,players:[rolling.players[0]],battles:[
+    {...rolling.battles[0],timestamp:'2026-12-01T04:59:59Z'}
+  ]};
+  const partial=await saveLegendSample(dir,settled);
+  assert.deepEqual([partial.players,partial.settledPlayers,partial.settledComplete,partial.battles],[2,1,false,3]);
+  const complete=await saveLegendSample(dir,{...settled,players:rolling.players,settledComplete:true});
+  assert.deepEqual([complete.date,complete.settledBattleDate,complete.settledPlayers,complete.settledComplete,
+    complete.earliestObservationDate,complete.latestObservationDate],['2026-12-01',settledBattleDate,2,true,'2026-12-01','2026-12-01']);
+  await assert.rejects(saveLegendSample(dir,{...settled,battles:[rolling.battles[0]]}),/目标联赛日以外/);
+  await saveLegendSample(dir,rolling);
+  const [replayed]=await listLegendSamples(dir);
+  assert.deepEqual([replayed.settledComplete,replayed.settledPlayers,replayed.battles],[true,2,3]);
+  assert.equal((await queryLegendSamplePlayers(dir,{date:settledBattleDate})).total,0);
+  assert.equal((await queryLegendSamplePlayers(dir,{date:'2026-12-01'})).total,2);
+});
+
 test('万人杯段按同批实测杯数包含两个端点，双方视角和战报钻取始终使用同一名单', async t => {
   const dir = await directory(t);
   const scores = [4999,5000,5049,5050,5060,5061,5100,5101];
@@ -78,6 +100,29 @@ test('万人杯段按同批实测杯数包含两个端点，双方视角和战�
   const file = await bandCsv(dir,{...range,direction:'attack',strategy:'龙流'});
   assert.match(file.text,/#T4/);
   assert.doesNotMatch(file.text,/#T3/);
+});
+
+test('结算采集后万人总览只计上一联赛日，13:30 杯数基准和手选日期分别生效', async t => {
+  const dir = await directory(t);
+  const date = '2026-12-01', settledBattleDate = '2026-11-30';
+  const battles = ['2026-11-30T04:59:59Z', '2026-11-30T05:00:00Z', '2026-12-01T04:59:59Z', '2026-12-01T05:00:00Z']
+    .map((timestamp, index) => ({ attackerTag:'#AAA', defenderTag:'#D'+index, timestamp, strategy:'龙流',
+      stars:3, attackObserved:true }));
+  await saveLegendSample(dir, fixture({ battles, stats:{target:2} }));
+  const old = await queryLegendBandOverview(dir, {date});
+  assert.equal(old.settledBattleDate, null);
+  await saveLegendSample(dir, fixture({ battles:battles.slice(1,3), stats:{target:2}, settledBattleDate, settledComplete:true }));
+  const beforeBaseline = await queryLegendBandOverview(dir);
+  assert.deepEqual([beforeBaseline.date,beforeBaseline.basis,beforeBaseline.settledBattleDate,beforeBaseline.from,beforeBaseline.to,beforeBaseline.battles],
+    [date,'observation',settledBattleDate,settledBattleDate,settledBattleDate,2]);
+  const observedAt = date+'T05:30:00Z';
+  const reference = [{kind:'legend-baseline',date,version:1,sourceDate:date,startedAt:observedAt,finishedAt:observedAt,players:1,reports:1},
+    {tag:'#AAA',trophies:5050,observedAt,status:'ok'}];
+  await writeFile(join(dir,date+'.baseline.ndjson.gz'),gzipSync(reference.map(row => JSON.stringify(row)).join('\n')));
+  const band = await queryLegendBandOverview(dir, {minTrophies:5050,maxTrophies:5050});
+  assert.deepEqual([band.basis,band.settledBattleDate,band.rows[0].tag,band.rows[0].attacks,band.battles], ['baseline',settledBattleDate,'#AAA',2,2]);
+  const next = await queryLegendBandOverview(dir, {date,from:date,to:date});
+  assert.deepEqual([next.from,next.to,next.settledBattleDate,next.battles], [date,date,null,1]);
 });
 
 test('万人默认以进攻方在杯段内的有效进攻比较三星率，列出所有等率玩家', async t => {

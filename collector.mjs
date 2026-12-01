@@ -1481,7 +1481,7 @@ export function mergePlayerHistory(recent, archived) {
 
 export function createLegendBattleLogCollector(
   { token } = {},
-  { fetchImpl = globalThis.fetch, requestIntervalMs = 220, now } = {},
+  { fetchImpl = globalThis.fetch, requestIntervalMs = 220, now, settledDayOnly = false } = {},
 ) {
   const request = apiRequest(requiredApiToken(token), fetchImpl, requestIntervalMs);
   return async function collect({ playerTag: rawTag, archive } = {}) {
@@ -1495,7 +1495,9 @@ export function createLegendBattleLogCollector(
       return [];
     });
     const epoch = (now ?? new Date()).getTime();
-    const recent = recentHistory(logs, { playerTag }, { battleType: 'LEGEND', start: previousLegendDayStart(epoch), end: epoch + 1 });
+    const start = previousLegendDayStart(epoch);
+    const end = settledDayOnly ? start + 86_400_000 : epoch + 1;
+    const recent = recentHistory(logs, { playerTag }, { battleType: 'LEGEND', start, end });
     return hasArchive ? mergePlayerHistory(recent, archived) : recent;
   };
 }

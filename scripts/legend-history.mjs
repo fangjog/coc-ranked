@@ -85,10 +85,14 @@ async function main() {
       if (process.argv.includes('--publish')) await publish();
       return;
     }
-    const runDate = new Date(legendDayNumber(Date.now()) * 86_400_000).toISOString().slice(0, 10);
+    const observationDay = legendDayNumber(Date.now());
+    const leagueDate = day => new Date(day * 86_400_000).toISOString().slice(0, 10);
+    const runDate = leagueDate(observationDay);
+    const settledBattleDate = leagueDate(observationDay - 1);
     let lastLog = 0;
     const options = {
       token, outputDir: directory, runDate, target: 10_000, concurrency: 12,
+      ...(!baseline && { settledBattleDate }),
       onProgress: (progress) => {
         if (Date.now() - lastLog < 15000) return;
         lastLog = Date.now();
@@ -101,25 +105,24 @@ async function main() {
       log('seed-complete', { runDate });
       return;
     }
-    const { saveLegendSample, listLegendSamples, listLatestPlayers } = await import('../legend-sample-archive.mjs');
+    const { saveLegendSample, listLegendSamples } = await import('../legend-sample-archive.mjs');
     if (baseline) {
       const hourMinute = new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 16);
       if (hourMinute >= '13:30' && hourMinute < '14:00') {
-        const previous = await listLatestPlayers(directory);
-        if (!previous?.players?.length) throw new Error('尚无可供结算后复查的玩家快照。');
         const { collectLegendBaseline } = await import('../legend-sample-baseline.mjs');
-        const result = await collectLegendBaseline({ ...options, sourceDate: previous.date, players: previous.players });
+        const result = await collectLegendBaseline(options);
         log('baseline', { date: runDate, fileName: result.fileName, bytes: result.bytes, ...result.stats });
         if (!result.stats.missing) removeFinishedCheckpoint(work, runDate + '.baseline');
       } else {
         log('baseline-window-missed', { runDate });
       }
     } else {
-      let result = (await listLegendSamples(directory)).find(s => s.date === runDate && s.players >= options.target);
+      let result = (await listLegendSamples(directory)).find(s => s.date === runDate &&
+        s.settledBattleDate === settledBattleDate && s.settledComplete && s.settledPlayers >= options.target);
       const repack = process.argv.includes('--repack');
       if (!result || repack) {
         const { collectLegendSample, readPartialLegendSample } = await import('../legend-sample-collector.mjs');
-        log('start', { runDate, target: options.target });
+        log('start', { runDate, settledBattleDate, target: options.target });
         let sample;
         try {
           if (repack) {
@@ -139,8 +142,13 @@ async function main() {
         }
         result = await saveLegendSample(directory, sample);
       }
-      log('archived', { date: result.date, players: result.players, reports: result.reports, battles: result.battles, bytes: result.bytes });
-      if (result.players >= options.target) removeFinishedCheckpoint(work, runDate);
+      log('archived', { date: result.date, settledBattleDate, settledComplete: result.settledComplete,
+        settledPlayers: result.settledPlayers, players: result.players, reports: result.reports, battles: result.battles, bytes: result.bytes });
+      if (!result.settledComplete || result.settledPlayers < options.target) {
+        if (process.argv.includes('--publish')) await publish();
+        throw new Error(`结算战报尚未达到目标（${result.settledPlayers ?? 0}/${options.target}），已保存采集断点。`);
+      }
+      removeFinishedCheckpoint(work, runDate + '.settled');
     }
     if (process.argv.includes('--publish')) await publish();
   } finally {

@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $electron = Join-Path $project 'node_modules\electron\dist\electron.exe'
 $entry = Join-Path $PSScriptRoot 'legend-history.mjs'
+if (-not (Test-Path -LiteralPath $electron -PathType Leaf)) { throw "Electron not found: $electron" }
+if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw "Collector not found: $entry" }
 $logRoot = Join-Path $env:APPDATA 'coc-ranked\legend-history\.work\logs'
 [void][IO.Directory]::CreateDirectory($logRoot)
 $stamp = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(8)).ToString('yyyy-MM-dd')
@@ -12,6 +14,7 @@ $ghFolder = Join-Path $env:ProgramFiles 'GitHub CLI'
 if (Test-Path -LiteralPath $ghFolder) { $env:Path += [IO.Path]::PathSeparator + $ghFolder }
 $launchArgs = @($entry, '--publish')
 if ($Mode -eq 'Baseline') { $launchArgs += '--baseline' }
+else { $launchArgs += '--settled' }
 Push-Location -LiteralPath $project
 try {
   # Native warnings are diagnostic output; use the process exit code for retries.

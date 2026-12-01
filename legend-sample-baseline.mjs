@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createGunzip, gunzipSync, gzipSync } from 'node:zlib';
 import { apiRequest, legendOneTierId } from './collector.mjs';
 import { forEachConcurrent, sampleNetwork } from './legend-sample-collector.mjs';
+import { listLatestPlayers } from './legend-sample-archive.mjs';
 
 function validateDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))
@@ -57,14 +58,13 @@ function observedInteger(value, min = 0) {
 }
 
 export async function collectLegendBaseline(options) {
-  const { runDate, outputDir, sourceDate = null, players: roster, concurrency = 8, onProgress } = options;
+  const { runDate, outputDir, players: roster, concurrency = 8, onProgress } = options;
+  let sourceDate = options.sourceDate ?? null;
   validateDate(runDate);
   if (sourceDate != null) validateDate(sourceDate);
   const windowStart = Date.parse(runDate + 'T05:30:00Z'); // Beijing 13:30–14:00
   const windowEnd = windowStart + 30 * 60_000;
   const clock = options.clock ?? Date.now;
-  const tags = tagsFor(roster);
-  const fingerprint = createHash('sha256').update(tags.join('\n')).digest('hex');
   const fileName = runDate + '.baseline.ndjson.gz';
   const file = join(outputDir, fileName);
   const work = join(outputDir, '.work');
@@ -78,34 +78,51 @@ export async function collectLegendBaseline(options) {
     const setMeta = db.prepare('INSERT OR IGNORE INTO meta VALUES (?,?)');
     const save = db.prepare(`INSERT INTO profiles VALUES (?,?) ON CONFLICT(tag) DO UPDATE SET value=excluded.value
       WHERE json_extract(profiles.value, '$.status') != 'ok'`);
-    let existing;
+    let existing, archivedTags;
     if (existsSync(file)) {
       const [first, ...rows] = gunzipSync(readFileSync(file)).toString('utf8').trimEnd().split('\n');
       existing = baselineHeader(first, runDate);
-      if ((existing.rosterHash && existing.rosterHash !== fingerprint) || existing.players !== tags.length) {
-        throw new Error('已归档的基准使用了另一份名册。');
-      }
       // An archive can also be the only remaining recovery source after checkpoint cleanup.
       setMeta.run('startedAt', existing.startedAt);
       const restore = db.prepare('INSERT OR IGNORE INTO profiles VALUES (?,?)');
+      archivedTags = [];
       db.exec('BEGIN IMMEDIATE');
       try {
         for (const line of rows) {
           const p = JSON.parse(line);
+          archivedTags.push(p.tag);
           if (p.status !== 'missing') restore.run(p.tag, line);
         }
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
     }
+    let candidates = archivedTags ?? roster;
+    if (!candidates && !meta('roster')) {
+      const target = options.target ?? 10_000;
+      const sample = await listLatestPlayers(outputDir, { minPlayers: target, throughDate: meta('sourceDate') ?? runDate });
+      if (!sample.players.length) throw new Error(`尚无达到 ${target} 人的完整战报名册可供基准采集。`);
+      candidates = sample.players.slice(0,target);
+      sourceDate = sample.date;
+    }
+    const frozen = meta('roster');
+    const tags = tagsFor(frozen ? JSON.parse(frozen) : candidates);
+    const fingerprint = createHash('sha256').update(tags.join('\n')).digest('hex');
+    if (existing && ((existing.rosterHash && existing.rosterHash !== fingerprint) || existing.players !== tags.length))
+      throw new Error('已归档的基准名册校验失败。');
     if (meta('rosterHash') && meta('rosterHash') !== fingerprint) throw new Error('基准续采时的名册已改变。');
-    if (sourceDate && (meta('sourceDate') ?? existing?.sourceDate ?? sourceDate) !== sourceDate) throw new Error('基准续采的来源日期已改变。');
+    if (frozen || existing) sourceDate = meta('sourceDate') ?? existing?.sourceDate ?? null;
     const byTag = new Map(db.prepare('SELECT tag,value FROM profiles').all().map(row => [row.tag, JSON.parse(row.value)]));
     const now = clock();
     const inWindow = now >= windowStart && now < windowEnd;
     if (!inWindow && !byTag.size) throw new Error('基准杯数仅在北京时间 13:30–14:00 采集，已错过的杯数无法回补。');
-    setMeta.run('rosterHash', fingerprint);
-    if (sourceDate) setMeta.run('sourceDate', sourceDate);
-    if (inWindow) setMeta.run('startedAt', new Date(now).toISOString());
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      setMeta.run('roster', JSON.stringify(tags));
+      setMeta.run('rosterHash', fingerprint);
+      if (sourceDate) setMeta.run('sourceDate', sourceDate);
+      if (inWindow) setMeta.run('startedAt', new Date(now).toISOString());
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
     const startedAt = meta('startedAt');
     const network = sampleNetwork(options);
     const request = apiRequest(options.token, network.fetchImpl, 0);
