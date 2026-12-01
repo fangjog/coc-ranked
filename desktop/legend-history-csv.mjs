@@ -1,0 +1,40 @@
+import { listFilteredLegendSamplePlayers, queryLegendSamples } from "../legend-sample-archive.mjs";
+
+// Excel interprets leading formula characters in quoted CSV fields as formulas too.
+function cell(value) {
+  if (value == null) return "";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+  const text = String(value);
+  const literal = /^[\s\uFEFF]*[=+\-@]/u.test(text) || /^[\t\r\n]/u.test(text) ? "'" + text : text;
+  return '"' + literal.replaceAll('"', '""') + '"';
+}
+
+function csv(rows) {
+  return "\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
+}
+
+const sources = { global: "全球榜", region: "地区榜", opponent: "对战对手" };
+export async function rosterCsv(directory, input) {
+  const result = await listFilteredLegendSamplePlayers(directory, input);
+  const basis = result.basis === "baseline" ? "13:30 基准" : "采集时";
+  const rows = result.rows.map(p => [result.date, p.tag, p.name, basis, p.trophies,
+    p.sampleRank, p.globalRank, p.regionRank, p.regionRanks.map(r => (r.locationName || r.locationId) + " #" + r.rank).join(" / "),
+    sources[p.source], p.observedAt]);
+  rows.unshift(["快照联赛日", "玩家标签", "玩家名", "杯数参照", "杯数", "样本内名次", "官方全球名次", "所选地区榜名次", "地区榜记录", "采样来源", "采集时间（UTC）"]);
+  return { name: "传奇I-玩家名册-" + result.date + ".csv", text: csv(rows) };
+}
+
+function rate(value) {
+  return Number.isFinite(value) ? (value * 100).toFixed(2) + "%" : "";
+}
+
+export async function strategyCsv(directory, input) {
+  const result = await queryLegendSamples(directory, input);
+  const defense = result.direction === "defense";
+  const rows = result.strategies.map(row => [result.from, result.to, defense ? "防守" : "进攻",
+    row.strategy ?? "未识别", row.count, rate(row.usageRate), row.threeStars, row.scored,
+    rate(row.threeStarRate), row.averageDestruction == null ? null : row.averageDestruction.toFixed(1) + "%"]);
+  rows.unshift(["开始联赛日", "结束联赛日", "视角", "流派", "场数", "出场率", defense ? "被三星场数" : "三星场数",
+    "有星数场数", defense ? "被三星率" : "三星率", defense ? "平均被摧毁率" : "平均摧毁率"]);
+  return { name: "传奇I-" + (defense ? "来袭" : "进攻") + "流派-" + result.from + "-" + result.to + ".csv", text: csv(rows) };
+}

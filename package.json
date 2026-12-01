@@ -10,6 +10,7 @@
     "harness": "node --test test/*.test.mjs && npm run build",
     "build": "vite build",
     "dev": "npm run build && electron .",
+    "history:collect": "electron scripts/legend-history.mjs",
     "start": "electron .",
     "package:windows": "npm run build && electron-builder --win nsis portable --x64 --publish never",
     "package:directory": "npm run build && electron-builder --win dir --x64 --publish never"
@@ -47,7 +48,8 @@
       "analytics.mjs",
       "collector.mjs",
       "files.mjs",
-      "insights.mjs"
+      "insights.mjs",
+      "legend-sample-*.mjs"
     ],
     "win": {
       "icon": "desktop/ranked.ico",

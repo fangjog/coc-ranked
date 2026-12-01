@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, session, shell } from "electron";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,6 +16,9 @@ import { createDefenseNoteStore } from "./defense-notes.mjs";
 import { createReportSources } from "./report-sources.mjs";
 import { createLegendMetricsService } from "./legend-metrics.mjs";
 import { createLegendSnapshots } from "./legend-snapshots.mjs";
+import { createLegendHistoryReader } from "./legend-history-reader.mjs";
+import { downloadLegendHistory } from "../legend-sample-github.mjs";
+import { createLaunchIntent, previewDirectories } from "./preview-launch.mjs";
 import { readWorkbook, writeWorkbook } from "./legend-workbook-io.mjs";
 import { importLegacyJson } from "./legacy-import.mjs";
 import { createUpdater, releasePage } from "./updater.mjs";
@@ -26,10 +29,14 @@ const preload = fileURLToPath(new URL("./preload.cjs", import.meta.url));
 const icon = fileURLToPath(new URL("./ranked.ico", import.meta.url));
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-const localProfile = app.commandLine.getSwitchValue("user-data-dir")
-  || resolve(app.getPath("appData"), "coc-ranked");
-mkdirSync(localProfile, { recursive: true });
-app.setPath("userData", localProfile);
+const useSavedProfile = !app.isPackaged && app.commandLine.hasSwitch("use-saved-profile");
+const { savedProfile, previewSeparate, localProfile, lockDirectory, dataDirectory } = previewDirectories({
+  appData: app.getPath("appData"), localAppData: process.env.LOCALAPPDATA,
+  userDataOverride: app.commandLine.getSwitchValue("user-data-dir"), useSavedProfile,
+});
+const launchIntent = createLaunchIntent(app.commandLine.hasSwitch("legend-history"), rendererUrl);
+mkdirSync(lockDirectory, { recursive: true });
+app.setPath("userData", lockDirectory);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "coc-app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -66,6 +73,7 @@ function savedReportTag(value) {
   return /^[A-Z0-9]{2,20}$/.test(tag) ? "#" + tag : "";
 }
 
+const windowChannels = new WeakMap();
 function bind(window, channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
@@ -77,7 +85,12 @@ function bind(window, channel, handler) {
       return { ok: false, error: message || "操作失败。" };
     }
   });
-  window.once("closed", () => ipcMain.removeHandler(channel));
+  if (!windowChannels.has(window)) {
+    const channels = new Set();
+    windowChannels.set(window, channels);
+    window.once("closed", () => { for (const name of channels) ipcMain.removeHandler(name); });
+  }
+  windowChannels.get(window).add(channel);
 }
 
 function createWindow(database, storageWarnings) {
@@ -109,11 +122,32 @@ function createWindow(database, storageWarnings) {
   }
   const generation = database.getMeta("legend_cache_generation") || newCacheGeneration();
   const workbooks = createLegendSnapshots({
-    directory: resolve(app.getPath("userData"), "榜单缓存"),
+    directory: resolve(dataDirectory, "榜单缓存"),
     generation,
     read: readWorkbook, write: writeWorkbook,
   });
   const legendMetrics = createLegendMetricsService({ readHistory: database.playerHistory.readRecentLegend, onCollected: workbooks.record });
+  const historyDirectory = resolve(dataDirectory, "legend-history");
+  const history = createLegendHistoryReader(historyDirectory);
+  bind(window, "coc:legend-start-view", async () => {
+    if (launchIntent.wantsHistory()) return { page: "history", syncIfEmpty: true };
+    try {
+      const files = await readdir(historyDirectory);
+      if (files.some(file => /^\d{4}-\d{2}-\d{2}(?:\.baseline)?\.ndjson\.gz$/.test(file))) return { page: "history" };
+    } catch (error) { if (error.code !== "ENOENT") throw error; }
+    return { page: "overview" };
+  });
+  bind(window, "coc:legend-sample-dates", () => history.read("dates"));
+  bind(window, "coc:legend-sample-players", input => history.read("players", input));
+  bind(window, "coc:legend-sample-trend", input => history.read("trend", input));
+  bind(window, "coc:legend-sample-query", input => history.read("query", input));
+  bind(window, "coc:legend-sample-csv", async (view, input) => {
+    if (view !== "players" && view !== "strategies") throw new Error("请选择要导出的历史视图。");
+    const file = await history.read(view === "players" ? "rosterCsv" : "strategyCsv", input);
+    return saveFile(window, file.text, file.name, "csv", "CSV 表格");
+  });
+  bind(window, "coc:legend-sample-sync", latestOnly => downloadLegendHistory(historyDirectory, { latestOnly: latestOnly === true }));
+  window.once("closed", history.close);
   window.once("closed", legendMetrics.reset);
   let quitting = false, flushed = false;
   app.on("before-quit", event => {
@@ -343,20 +377,32 @@ function createWindow(database, storageWarnings) {
   return window;
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock({ openLegendHistory: launchIntent.wantsHistory() })) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    const window = BrowserWindow.getAllWindows()[0];
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
+  if (localProfile !== lockDirectory) {
+    mkdirSync(localProfile, { recursive: true });
+    app.setPath("userData", localProfile);
+  }
+  if (previewSeparate) {
+    const key = JSON.parse(readFileSync(resolve(savedProfile, "Local State"), "utf8")).os_crypt;
+    const runtimeState = resolve(localProfile, "Local State");
+    const state = existsSync(runtimeState) ? JSON.parse(readFileSync(runtimeState, "utf8")) : {};
+    if (key && JSON.stringify(state.os_crypt) !== JSON.stringify(key)) {
+      // The preview holds its runtime lock here, before Chromium starts.
+      // Some Windows redirected profiles do not support a rename to Local State.
+      writeFileSync(runtimeState, JSON.stringify({ ...state, os_crypt: key }));
+    }
+  }
+  app.on("second-instance", (_event, _argv, _cwd, request) => {
+    launchIntent.activate(BrowserWindow.getAllWindows()[0], request);
   });
   app.whenReady().then(() => {
     protocol.handle("coc-app", rendererAsset);
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     Menu.setApplicationMenu(null);
-    const userData = app.getPath("userData");
+    const userData = dataDirectory;
     const databaseFile = resolve(userData, "coc-ranked.db");
     let database;
     const storageWarnings = [];

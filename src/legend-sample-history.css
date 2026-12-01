@@ -1,0 +1,28 @@
+.legend-history .legend-board-header { margin-bottom: 14px; }
+.legend-history h2, .legend-history h3 { margin: 0; }
+.history-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 14px; }
+.history-filters label { width: auto; }
+.history-filters input[type="number"] { width: 100px; }
+.history-filters button { min-height: 40px; }
+.history-results { margin-top: 20px; }
+.history-period, .history-coverage { color: var(--muted); font-size: 14px; margin: 6px 0 12px; }
+.history-tabs { width: fit-content; margin: 12px 0; }
+.history-pages { gap: 8px; margin: 12px 0; font-variant-numeric: tabular-nums; }
+.history-pages > :first-child { margin-right: auto; }
+.history-roster-table tr > :nth-child(2) { width: 28%; text-align: left; }
+.history-roster-table tbody > tr > :nth-child(2) { overflow: hidden; }
+.history-player-heading { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.history-player-heading small { font-size: 13px; color: var(--muted); }
+.legend-history .legend-board-header .history-coverage { margin-bottom: 0; }
+.history-table tr > :first-child { text-align: left; }
+.history-table td, .history-table tbody th { padding-block: 10px; }
+.history-table thead th { padding-block: 8px; white-space: normal; }
+.history-days { margin-top: 18px; }
+.history-days summary { width: fit-content; color: var(--blue); cursor: pointer; }
+.history-days[open] summary { margin-bottom: 8px; }
+.history-trend { margin-block: 12px; }
+.history-trend .trophy-positive { color: var(--positive); }
+.history-trend .trophy-negative { color: var(--negative); }
+@media (max-width: 680px) {
+  .history-results .battle-summary { grid-template-columns: 1fr 1fr; }
+}

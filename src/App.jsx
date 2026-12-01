@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import AccountPanel from "./AccountPanel.jsx";
 import LegendLeaderboard from "./LegendLeaderboard.jsx";
+import LegendSampleHistory from "./LegendSampleHistory.jsx";
 import ReportDialog from "./ReportDialog.jsx";
 import TemporaryPlayer, { SavedPlayerHistory, TemporaryPlayerSearch, useTemporaryPlayerLookup } from "./TemporaryPlayer.jsx";
 import UpdatePanel from "./UpdatePanel.jsx";
@@ -20,7 +21,7 @@ function ThemeSelect() {
   </label>;
 }
 
-const sections = { overview: "总览", villages: "常用村庄", global: "全球榜", regional: "地区榜" };
+const sections = { overview: "总览", villages: "常用村庄", global: "全球榜", regional: "地区榜", history: "历史统计" };
 const emptyAccounts = { accounts: [], selectedTag: "", hasDeveloperToken: false };
 
 function errorMessage(error, secrets = []) {
@@ -41,7 +42,9 @@ function Feedback({ busy, feedback }) {
 }
 
 export default function App() {
-  const [page, setPage] = useState("overview");
+  const [page, setPage] = useState(null);
+  const [syncHistoryIfEmpty, setSyncHistoryIfEmpty] = useState(false);
+  const [historyLaunch, setHistoryLaunch] = useState(0);
   const [boardRows, setBoardRows] = useState([]);
   const [entries, setEntries] = useState([]);
   const [accounts, setAccounts] = useState(emptyAccounts);
@@ -58,6 +61,20 @@ export default function App() {
   const top = entries.at(-1);
   const canLookup = accounts.hasDeveloperToken && !accountLoading;
   const lookup = useTemporaryPlayerLookup({ enabled: canLookup, tokenRevision });
+  useEffect(() => {
+    let active = true;
+    async function openStartPage() {
+      try {
+        const start = await window.cocApp.legendStartView();
+        if (active) {
+          setSyncHistoryIfEmpty(Boolean(start.syncIfEmpty));
+          setPage(current => current ?? start.page);
+        }
+      } catch { if (active) setPage(current => current ?? "overview"); }
+    }
+    void openStartPage();
+    return () => { active = false; };
+  }, []);
 
   const readCached = useCallback(tag => {
     if (!tag) return Promise.resolve(null);
@@ -106,6 +123,12 @@ export default function App() {
     setEntries([]);
     setPage(next);
   }
+  const reopenHistory = useEffectEvent(() => {
+    choosePage("history");
+    setSyncHistoryIfEmpty(true);
+    setHistoryLaunch(sequence => sequence + 1);
+  });
+  useEffect(() => window.cocApp?.onOpenLegendHistory?.(reopenHistory), []);
   function back(withinLayer) {
     startNavigation();
     if (withinLayer) withinLayer();
@@ -235,6 +258,7 @@ export default function App() {
     {accounts.storageWarnings?.length > 0 && <div className="feedback error" role="alert">{accounts.storageWarnings.join(" ")}</div>}
     {!top && status}
     <div className="workspace-content">
+      {page === "history" && <LegendSampleHistory key={historyLaunch} syncIfEmpty={syncHistoryIfEmpty} onLookupPlayer={canLookup ? openPlayer : undefined}/>}
       {page === "villages" && <AccountPanel accounts={accounts} busy={accountLoading || !!busy} hasReport={!!cached?.fetchedAt}
         onSelect={openSaved} onSaveAccount={saveAccount} onRemoveAccount={removeAccount} onSaveDeveloperToken={saveDeveloperToken}
         history={lookup.history} onLookupPlayer={openPlayer} onQuery={() => openSaved(accounts.selectedTag, true)} onSample={openSample}/>}

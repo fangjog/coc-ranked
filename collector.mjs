@@ -259,7 +259,7 @@ function findLeagueGroup(player, week, requestedGroup, { currentOnly = false } =
 }
 
 const firstLeagueTierId = 105000000;
-const legendOneTierId = 105000036;
+export const legendOneTierId = 105000036;
 const legendTierNames = { 34: '传奇 III', 35: '传奇 II', 36: '传奇 I' };
 const rankedTierFamilies = ['骷髅兵', '野蛮人', '弓箭手', '法师', '瓦基丽武神', '女巫', '戈仑石人', '皮卡超人', '泰坦', '飞龙', '雷龙'];
 // https://support.supercell.com/clash-of-clans/zh_cn/articles/ranked-leagues-5.html
@@ -350,7 +350,7 @@ function requiredApiToken(value) {
   return token;
 }
 
-function apiRequest(token, fetchImpl, interval) {
+export function apiRequest(token, fetchImpl, interval) {
   let nextRequestAt = 0;
   let retryAt = 0;
 

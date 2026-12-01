@@ -13,6 +13,18 @@ contextBridge.exposeInMainWorld("cocApp", {
   fetchLegendLeaderboard: (input) => invoke("coc:legend-leaderboard", input),
   fetchLegendPlayerMetrics: (input) => invoke("coc:legend-player-metrics", input),
   fetchLegendLocations: () => invoke("coc:legend-locations"),
+  listLegendSamples: () => invoke("coc:legend-sample-dates"),
+  legendStartView: () => invoke("coc:legend-start-view"),
+  onOpenLegendHistory: callback => {
+    const listener = () => callback();
+    ipcRenderer.on("coc:open-legend-history", listener);
+    return () => ipcRenderer.removeListener("coc:open-legend-history", listener);
+  },
+  queryLegendSamplePlayers: (input) => invoke("coc:legend-sample-players", input),
+  queryLegendSampleTrend: (input) => invoke("coc:legend-sample-trend", input),
+  queryLegendSamples: (input) => invoke("coc:legend-sample-query", input),
+  exportLegendSampleCsv: (view, input) => invoke("coc:legend-sample-csv", view, input),
+  syncLegendSamples: (latestOnly = false) => invoke("coc:legend-sample-sync", latestOnly === true),
   fetchTemporaryPlayer: (input) => invoke("coc:temporary-player", input),
   fetchTemporaryGroupDetails: (input) => invoke("coc:temporary-group-details", input),
   getTemporaryQueryHistory: () => invoke("coc:temporary-query-history"),
