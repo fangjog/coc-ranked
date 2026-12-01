@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-export default function HistoryCsvButton({ view, query, disabled }) {
+export default function HistoryCsvButton({ view, query, disabled, label = "导出 CSV" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save() {
@@ -11,7 +11,7 @@ export default function HistoryCsvButton({ view, query, disabled }) {
   }
   return <>
     <button type="button" disabled={busy || disabled} onClick={save} title="导出当前筛选的全部结果">
-      {busy ? "正在导出…" : "导出 CSV"}
+      {busy ? "正在导出…" : label}
     </button>
     {error && <span className="feedback error" role="alert">{error}</span>}
   </>;

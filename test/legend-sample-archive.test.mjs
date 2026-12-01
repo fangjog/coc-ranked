@@ -125,6 +125,65 @@ test('结算采集后万人总览只计上一联赛日，13:30 杯数基准和�
   assert.deepEqual([next.from,next.to,next.settledBattleDate,next.battles], [date,date,null,1]);
 });
 
+test('历史区间按每天自己的基准或观察名册计算，跨天去重，详情与总览同口径',async t => {
+  const dir=await directory(t);
+  const first='2026-11-30',second='2026-12-01',third='2026-12-02';
+  const hit=(day,i,attackerTag,defenderTag,strategy='龙流')=>({timestamp:day+'T06:0'+i+':00Z',
+    attackerTag,defenderTag,strategy,stars:3,attackObserved:true,defenseObserved:true,armyShareCode:'u8x8'});
+  const day1=[hit(first,1,'#AA','#BB'),hit(first,2,'#BB','#AA','额外'),hit(first,3,'#CC','#AA','额外')];
+  const day2=[hit(second,1,'#AA','#CC','额外'),hit(second,2,'#BB','#AA'),hit(second,3,'#CC','#BB')];
+  const save=(date,settledBattleDate,tags,battles)=>saveLegendSample(dir,fixture({startedAt:date+'T05:01:00Z',
+    finishedAt:date+'T05:10:00Z',stats:{target:tags.length},settledComplete:!!settledBattleDate,settledBattleDate,
+    players:tags.map((tag,i)=>({tag,name:tag+'-'+date,trophies:5050+i,reportOk:true})),battles}));
+  await save(second,first,['#AA','#BB'],day1);
+  const baseTime=second+'T05:30:00Z';
+  const base=[{kind:'legend-baseline',version:1,date:second,sourceDate:second,startedAt:baseTime,finishedAt:baseTime,players:2,reports:1},
+    {tag:'#AA',status:'ok',trophies:5099,observedAt:baseTime},{tag:'#DD',status:'missing',trophies:null}];
+  await writeFile(join(dir,second+'.baseline.ndjson.gz'),gzipSync(base.map(row=>JSON.stringify(row)).join('\n')));
+  await save(third,second,['#BB','#CC'],day2);
+  // A previously downloaded rolling package contains some of the same battles.
+  await save(first,null,['#OLD'],[day1[0],day1[1]]);
+  // Only a baseline has arrived for the following observation day.
+  const next='2026-12-03', nextTime=next+'T05:30:00Z';
+  await writeFile(join(dir,next+'.baseline.ndjson.gz'),gzipSync([
+    {kind:'legend-baseline',date:next,version:1,players:1,reports:1,startedAt:nextTime,finishedAt:nextTime},
+    {tag:'#FUTURE',status:'ok',observedAt:nextTime,trophies:5150}].map(r=>JSON.stringify(r)).join('\n')));
+  const days={historyPeriod:true,from:first,to:second};
+  for(const [date,day] of [[second,first],[third,second]]) for(const direction of ['attack','defense']){
+    const active=await queryLegendBandOverview(dir,{date,direction});
+    const historical=await queryLegendBandOverview(dir,{...days,from:day,to:day,direction});
+    assert.deepEqual([historical.cohortPlayers,historical.battles,historical.strategies],
+      [active.cohortPlayers,active.battles,active.strategies]);
+    assert.deepEqual(historical.rows.map(r=>r.tag).sort(),active.rows.map(r=>r.tag).sort());
+  }
+  assert.equal((await queryLegendBandOverview(dir)).date,third);
+  const combined=await queryLegendBandOverview(dir,days);
+  assert.deepEqual([combined.total,combined.cohortPlayers,combined.battles,combined.identifiedScored],[4,4,3,3]);
+  assert.deepEqual(combined.strategies.map(s=>s.strategy),['龙流']);
+  assert.equal(combined.rows.at(-1).tag,'#DD');
+  const detail=await queryLegendBandOverview(dir,{...days,playerTag:'#AA',strategy:'龙流'});
+  assert.deepEqual(detail.battlesRows.map(r=>r.timestamp),[new Date(day1[0].timestamp).toISOString()]);
+  const defense=await queryLegendBandOverview(dir,{...days,direction:'defense',playerTag:'#AA'});
+  assert.deepEqual(defense.battlesRows.map(r=>r.attackerTag),['#CC','#BB']);
+  const csv=await bandCsv(dir,{...days,strategy:'龙流'});
+  assert.match(csv.text,/#AA/);
+  assert.doesNotMatch(csv.text,/#DD|#OLD|#FUTURE/);
+  const none=await queryLegendBandOverview(dir,{...days,from:'2025-11-30',to:'2025-12-02',page:5});
+  assert.deepEqual([none.total,none.battles,none.page,none.rows.length],[0,0,1,0]);
+});
+
+test('旧滚动档的前一日只呈现有该日实测记录的主体，保留历史班次和无记录日期',async t => {
+  const dir=await directory(t),from='2026-11-30';
+  const old=fixture();
+  await saveLegendSample(dir,old);
+  const view=await queryLegendBandOverview(dir,{historyPeriod:true,from,to:from});
+  assert.equal(view.total,1);
+  assert.deepEqual([view.rows[0].tag,view.rows[0].attacks,view.rows[0].observationDate],['#BBB',1,'2026-12-01']);
+  const next=await queryLegendBandOverview(dir,{historyPeriod:true,from:'2026-12-01',to:'2026-12-01'});
+  assert.equal(next.total,2);
+  assert.equal(next.battles,1);
+});
+
 test('万人默认以进攻方在杯段内的有效进攻比较三星率，列出所有等率玩家', async t => {
   const dir = await directory(t);
   const players = ['A','B','C','D','E','F','G','Z'].map((id,index) => ({

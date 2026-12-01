@@ -7,7 +7,7 @@ function within(value, low, high) {
   return (low == null || (value != null && value >= low)) && (high == null || (value != null && value <= high));
 }
 
-function collectBand(db, roster, {from,to}, bounds, rankType, direction) {
+function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, direction) {
   const [minTrophies,maxTrophies,minRank,maxRank] = bounds;
   const all = new Map(roster.rows.map(p => [p.tag,p]));
   const selected = new Map(), metrics = new Map();
@@ -28,6 +28,7 @@ function collectBand(db, roster, {from,to}, bounds, rankType, direction) {
     if (from && to && selected.size) {
       const stats = db.prepare(`SELECT s.direction,s.tag,s.strategy,sum(s.n) n,sum(s.scored) scored,sum(s.threeStars) stars
         FROM sideStats s JOIN selectedTags cohort ON cohort.tag=s.tag
+        ${historyPeriod ? 'JOIN historyMembers h ON h.tag=s.tag AND h.day=s.day' : ''}
         WHERE s.day BETWEEN ? AND ? GROUP BY s.direction,s.tag,s.strategy`);
       for (const r of stats.iterate(from,to)) {
         const player = selected.get(r.tag);
@@ -66,7 +67,9 @@ function collectBand(db, roster, {from,to}, bounds, rankType, direction) {
       const charts = new Map(strategies.map(g => [g.strategy,g]));
       const field = direction === 'defense' ? 'defenderTag' : 'attackerTag';
       const samples = db.prepare(`SELECT strategy,attackerTag,defenderTag,armyShareCode FROM battles
-        JOIN selectedTags ON selectedTags.tag=battles.${field} WHERE day BETWEEN ? AND ?
+        JOIN selectedTags ON selectedTags.tag=battles.${field}
+        ${historyPeriod ? 'JOIN historyMembers h ON h.tag=battles.' + field + ' AND h.day=battles.day' : ''}
+        WHERE battles.day BETWEEN ? AND ?
           AND stars IS NOT NULL AND strategy IS NOT NULL AND armyShareCode IS NOT NULL ORDER BY timestamp DESC,attackerTag,defenderTag`);
       const seen = new Map(), complete = new Set();
       for (const hit of samples.iterate(from,to)) {
@@ -91,7 +94,8 @@ function collectBand(db, roster, {from,to}, bounds, rankType, direction) {
 
 export function bandResult(db, roster, context, input, bounds, exportAll) {
   const direction = input.direction || 'attack', rankType = input.rankType || 'sample';
-  const sort = input.sort || 'rank', order = input.order || 'asc';
+  const sort = input.sort || (context.historyPeriod ? (direction === 'attack' ? 'attacks' : 'defenses') : 'rank');
+  const order = input.order || (context.historyPeriod ? 'desc' : 'asc');
   const attackStrategy = input.strategy && direction === 'attack';
   const defenseStrategy = input.strategy && direction === 'defense';
   const key = {rank:'sampleRank',sampleRank:'sampleRank',globalRank:'globalRank',trophies:'trophies',
@@ -130,7 +134,8 @@ export function bandResult(db, roster, context, input, bounds, exportAll) {
       const params = [input.playerTag,context.from,context.to];
       if (input.strategy) params.push(input.strategy);
       const detail = db.prepare(`SELECT attackerTag,defenderTag,timestamp,strategy,stars,destruction,${delta} delta,armyShareCode
-        FROM battles WHERE ${field}=? AND day BETWEEN ? AND ? ${input.strategy?'AND strategy=? AND stars IS NOT NULL':''}
+        FROM battles ${context.historyPeriod ? 'JOIN historyMembers h ON h.tag=battles.' + field + ' AND h.day=battles.day' : ''}
+        WHERE ${field}=? AND battles.day BETWEEN ? AND ? ${input.strategy?'AND strategy=? AND stars IS NOT NULL':''}
         ORDER BY timestamp DESC,attackerTag,defenderTag`);
       result.battlesRows = detail.all(...params).map(r => ({...r,attackerName:all.get(r.attackerTag)?.name || r.attackerTag,
         defenderName:all.get(r.defenderTag)?.name || r.defenderTag}));

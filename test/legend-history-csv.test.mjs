@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { rosterCsv, strategyCsv } from "../desktop/legend-history-csv.mjs";
+import { bandCsv, rosterCsv, strategyCsv } from "../desktop/legend-history-csv.mjs";
 import { saveLegendSample } from "../legend-sample-archive.mjs";
 
 test("UTF-8 CSV includes the whole selected ranking and keeps formula-like player names literal", async t => {
@@ -23,4 +23,15 @@ test("UTF-8 CSV includes the whole selected ranking and keeps formula-like playe
   const stats = await strategyCsv(directory, { from: "2026-12-01", to: "2026-12-01", direction: "defense" });
   assert.match(stats.text, /对手三星场数/);
   assert.match(stats.text, /"龙流",1,"100\.00%",1,1,"100\.00%","100\.0%"/);
+  const historyQuery = { historyPeriod: true, from: "2026-11-30", to: "2026-12-01",
+    direction: "defense", strategy: "龙流", page: 1, pageSize: 25 };
+  const history = await bandCsv(directory, historyQuery);
+  assert.equal(history.name, "传奇I-历史查询-2026-11-30至2026-12-01-防守玩家.csv");
+  const [columns, player] = history.text.trimEnd().split("\r\n");
+  assert.match(columns, /"进攻场数","进攻三星率","防守场数","对手三星率"/);
+  assert.doesNotMatch(columns, /杯数|名次/);
+  assert.match(player, /"2026-11-30","2026-12-01","#AA1".*"龙流",1,"100\.00%"/);
+  const strategies = await strategyCsv(directory, historyQuery);
+  assert.equal(strategies.name, "传奇I-历史查询-2026-11-30至2026-12-01-防守流派.csv");
+  assert.match(strategies.text, /"龙流",1,1,"100\.00%",1,"100\.00%"/);
 });

@@ -363,7 +363,7 @@ async function rangeIndex(directory, selected, baselines, keepBattles = false) {
   try {
     for (const entry of [...selected].reverse()) await readPackage(join(directory, entry.fileName), add);
     if (selected.length > 1 || selected.some(s => s.schemaVersion < 3)) reconcile();
-    db.exec(`CREATE TABLE snapshots AS SELECT tag, day, trophies, globalRank, reported FROM (
+    db.exec(`CREATE TABLE snapshots AS SELECT tag, day, name, observedAt, source, trophies, globalRank, reported FROM (
       SELECT *, row_number() OVER(PARTITION BY tag,day ORDER BY observedAt) AS position,
         max(reportOk) OVER(PARTITION BY tag,day) AS reported FROM players
       ) WHERE position=1;
@@ -632,10 +632,90 @@ export async function queryLegendSamplePlayers(directory, filters = {}) {
 }
 
 let bandRosterCache;
+let historyRosterCache;
+
+async function historyRoster(directory, db, files, summaries, from, to) {
+  const fingerprint = JSON.stringify([from,to,...summaries.map(s => [s.date,...[s.fileName,s.baselineFileName]
+    .filter(Boolean).map(file=>headerCache.get(join(directory,file)).fingerprint)])]);
+  if (historyRosterCache?.db === db && historyRosterCache.fingerprint === fingerprint)
+    return historyRosterCache.roster;
+  const inRange = date => date >= from && date <= to;
+  const sources = new Map();
+  for (const file of files) {
+    if (!file.settledBattleDate && inRange(file.date)) sources.set(file.date, file.date);
+  }
+  // Settlement reports were captured the day after the battles. A rolling
+  // snapshot observed mid-day has lower priority for that same battle day.
+  for (const file of files) {
+    if (file.settledBattleDate && inRange(file.settledBattleDate))
+      sources.set(file.settledBattleDate, file.date);
+  }
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TEMP TABLE IF NOT EXISTS historyMembers (
+      day TEXT, tag TEXT, observationDay TEXT, PRIMARY KEY(day,tag)
+    ) WITHOUT ROWID; DELETE FROM historyMembers;`);
+    const insertMember = db.prepare('INSERT INTO historyMembers VALUES(?,?,?)');
+    const insertObserved = db.prepare(`INSERT INTO historyMembers
+      SELECT day,tag,NULL FROM sideStats WHERE day=? AND observed=1 GROUP BY day,tag`);
+    const attachObservation = db.prepare(`UPDATE historyMembers SET observationDay=?
+      WHERE day=? AND observationDay IS NULL AND tag IN (SELECT tag FROM snapshots WHERE day=?)`);
+    const profiles = new Map();
+    for (const [day, source] of sources) {
+      const entry = summaries.find(s => s.date === source);
+      const basis = entry?.baselineReports ? 'baseline' : 'observation';
+      const roster = await filteredRoster(directory, {date:source,basis}, summaries);
+      for (const p of roster.rows) {
+        insertMember.run(day,p.tag,source);
+        if (!profiles.has(p.tag) || profiles.get(p.tag).observationDate < source)
+          profiles.set(p.tag,{...p,observationDate:source});
+      }
+    }
+    const days = db.prepare("SELECT DISTINCT day FROM sideStats WHERE direction='attack' AND day BETWEEN ? AND ?").all(from,to);
+    for (const { day } of days) {
+      if (sources.has(day)) continue;
+      // Old rolling packages can contain the previous day's fights without a
+      // roster for that day. Count only the participants whose own log was read.
+      insertObserved.run(day);
+      const legacy = files.filter(s => dateOverlap(s.earliestBattleDate,s.latestBattleDate,day,day))
+        .sort((a,b) => Math.abs(Date.parse(a.date)-Date.parse(day))-Math.abs(Date.parse(b.date)-Date.parse(day)));
+      for (const file of legacy) attachObservation.run(file.date,day,file.date);
+    }
+    const rows = db.prepare(`SELECT h.tag,s.name,s.trophies,s.globalRank,s.observedAt,s.source,h.observationDay observationDate
+      FROM (SELECT tag, max(observationDay) observationDay FROM historyMembers GROUP BY tag) h
+      LEFT JOIN snapshots s ON s.tag=h.tag AND s.day=h.observationDay`).all()
+      .map(row => profiles.get(row.tag)?.observationDate === row.observationDate ? profiles.get(row.tag)
+        : {...row, name:row.name || row.tag, sampleRank:null});
+    db.exec('COMMIT');
+    const roster = { rows };
+    historyRosterCache = { db, fingerprint, roster };
+    return roster;
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+async function historyBand(directory, input, summaries, exportAll) {
+  const from = validateDate(input.from || input.to);
+  const to = validateDate(input.to || from);
+  if (from > to) throw new Error('日期下限超过上限。');
+  const start = leagueDate(new Date(Date.parse(from+'T05:00:00Z')-legendMirrorWindowMs).toISOString());
+  const end = leagueDate(new Date(Date.parse(to+'T05:00:00Z')+dayMs+legendMirrorWindowMs).toISOString());
+  const files = summaries.filter(s => s.fileName && (
+    dateOverlap(s.earliestBattleDate,s.latestBattleDate,start,end) ||
+    (s.date >= from && s.date <= to) || (s.settledBattleDate >= from && s.settledBattleDate <= to)
+  ));
+  const db = await rangeIndex(directory, files, [], true);
+  const roster = await historyRoster(directory, db, files, summaries, from, to);
+  return bandResult(db, roster, {historyPeriod:true, date:null, basis:'history', observedAt:null, from, to},
+    {...input, rankType:'sample', playerTag:input.playerTag ? playerTag(input.playerTag) : null},
+    [null,null,null,null], exportAll);
+}
 
 async function analyzeBand(directory, input, exportAll) {
   const summaries = await listLegendSamples(directory);
-  const date = input.date ? validateDate(input.date) : summaries.map(s => s.latestObservationDate || s.date).sort().at(-1) ?? null;
+  if (input.historyPeriod === true) return historyBand(directory, input, summaries, exportAll);
+  const latestComplete = summaries.find(s => s.settledComplete && s.settledBattleDate);
+  const date = input.date ? validateDate(input.date) : latestComplete?.date ??
+    summaries.map(s => s.latestObservationDate || s.date).sort().at(-1) ?? null;
   const entry = summaries.find(s => s.date === date);
   const basis = entry?.hasBaseline && (entry.baselineReports || entry.baselineOnly) ? 'baseline' : 'observation';
   const fingerprint = JSON.stringify([directory,date,basis,...summaries.flatMap(s => [s.fileName,s.baselineFileName].filter(Boolean))
