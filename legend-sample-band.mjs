@@ -10,12 +10,8 @@ function within(value, low, high) {
 function collectBand(db, roster, {from,to}, bounds, rankType, direction) {
   const [minTrophies,maxTrophies,minRank,maxRank] = bounds;
   const all = new Map(roster.rows.map(p => [p.tag,p]));
-  const selected = new Map(), bands = new Map(), metrics = new Map();
+  const selected = new Map(), metrics = new Map();
   for (const p of roster.rows) {
-    if (Number.isFinite(p.trophies)) {
-      const min = Math.floor(p.trophies / 100)*100;
-      bands.set(min,(bands.get(min) || 0)+1);
-    }
     const rank = rankType === 'global' ? p.globalRank : p.sampleRank;
     if (rankType === 'global' && rank == null) continue;
     if (!within(p.trophies,minTrophies,maxTrophies) || !within(rank,minRank,maxRank)) continue;
@@ -64,7 +60,7 @@ function collectBand(db, roster, {from,to}, bounds, rankType, direction) {
       p.defenseRate = p.defenseScored ? p.defenseThreeStars/p.defenseScored : null;
     }
     const leaderboard = [...selected.values()].map(p => ({playerTag:p.tag,playerName:p.name || p.tag,rank:p.sampleRank}));
-    const strategies = legendStrategyLeaderboard(leaderboard,metrics)
+    const strategies = legendStrategyLeaderboard(leaderboard,metrics,{includeHighestRatePlayers:direction === 'attack'})
       .sort((a,b) => b.scoredCount-a.scoredCount || a.strategy.localeCompare(b.strategy,'zh-CN'));
     if (strategies.length) {
       const charts = new Map(strategies.map(g => [g.strategy,g]));
@@ -89,16 +85,19 @@ function collectBand(db, roster, {from,to}, bounds, rankType, direction) {
         if (complete.size === charts.size) break;
       }
     }
-    return {all,selected,metrics,strategies,battles,identified,identifiedScored,scored,threeStars,
-      bands:[...bands].sort((a,b) => b[0]-a[0]).map(([min,players]) => ({min,max:min+99,players}))};
+    return {all,selected,metrics,strategies,battles,identified,identifiedScored,scored,threeStars};
   } finally { db.exec('ROLLBACK'); }
 }
 
 export function bandResult(db, roster, context, input, bounds, exportAll) {
-  const direction = input.direction || 'defense', rankType = input.rankType || 'sample';
+  const direction = input.direction || 'attack', rankType = input.rankType || 'sample';
   const sort = input.sort || 'rank', order = input.order || 'asc';
-  const key = {rank:'sampleRank',sampleRank:'sampleRank',globalRank:'globalRank',trophies:'trophies',attacks:'attacks',
-    defenses:'defenses',attackRate:'attackRate',defenseRate:'defenseRate',strategyCount:'strategyCount'}[sort];
+  const attackStrategy = input.strategy && direction === 'attack';
+  const defenseStrategy = input.strategy && direction === 'defense';
+  const key = {rank:'sampleRank',sampleRank:'sampleRank',globalRank:'globalRank',trophies:'trophies',
+    attacks:attackStrategy ? 'strategyCount' : 'attacks', attackRate:attackStrategy ? 'strategyRate' : 'attackRate',
+    defenses:defenseStrategy ? 'strategyCount' : 'defenses', defenseRate:defenseStrategy ? 'strategyRate' : 'defenseRate',
+    strategyCount:'strategyCount'}[sort];
   if (!key || !['attack','defense'].includes(direction) || !['asc','desc'].includes(order) || !['sample','global'].includes(rankType))
     throw new Error('不支持的杯段排序或攻防视角。');
   const id = JSON.stringify([context.from,context.to,bounds,rankType,direction]);
@@ -108,18 +107,20 @@ export function bandResult(db, roster, context, input, bounds, exportAll) {
   const rows = [];
   for (const p of selected.values()) {
     if (input.playerTag && p.tag !== input.playerTag) continue;
-    const strategyCount = input.strategy ? metrics.get(p.tag).strategies.find(s => s.strategy === input.strategy)?.scoredCount : null;
-    if (input.strategy && !strategyCount) continue;
-    rows.push({...p,strategyCount});
+    const strategy = input.strategy && metrics.get(p.tag).strategies.find(s => s.strategy === input.strategy);
+    if (input.strategy && !strategy?.scoredCount) continue;
+    rows.push({...p, strategyCount:strategy?.scoredCount ?? null, strategyThreeStars:strategy?.threeStarCount ?? null,
+      strategyRate:strategy ? strategy.threeStarCount / strategy.scoredCount : null});
   }
   rows.sort((a,b) => {
     const av=a[key], bv=b[key];
     return Number(av==null)-Number(bv==null) || ((av ?? 0)-(bv ?? 0))*(order==='asc'?1:-1)
+      || (key === 'strategyRate' ? b.strategyCount-a.strategyCount : 0)
       || (a.sampleRank ?? Infinity)-(b.sampleRank ?? Infinity) || a.tag.localeCompare(b.tag);
   });
   const pageSize = [25,50,100,200].includes(Number(input.pageSize)) ? Number(input.pageSize) : 50;
   const page = Math.min(Math.max(1,Math.trunc(Number(input.page)) || 1),Math.max(1,Math.ceil(rows.length/pageSize)));
-  const result = {...context,...stats,direction,samplePlayers:roster.rows.length,cohortPlayers:selected.size,total:rows.length,page,pageSize,
+  const result = {...context,...stats,direction,strategy:input.strategy || null,samplePlayers:roster.rows.length,cohortPlayers:selected.size,total:rows.length,page,pageSize,
     rows:exportAll ? rows : rows.slice((page-1)*pageSize,page*pageSize)};
   if (input.playerTag) {
     result.battlesRows = [];

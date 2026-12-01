@@ -49,7 +49,7 @@ test('万人杯段按同批实测杯数包含两个端点，双方视角和战�
   const reference = [{kind:'legend-baseline',date,version:1,sourceDate:week2,startedAt:stamp,finishedAt:stamp,players:8,reports:8},
     ...scores.map((trophies,i) => ({tag:'#T'+i,trophies,observedAt:stamp,status:'ok',globalRank:i===3?5011:null}))];
   await writeFile(join(dir,date+'.baseline.ndjson.gz'),gzipSync(reference.map(row => JSON.stringify(row)).join('\n')));
-  const range = {minTrophies:5050,maxTrophies:5060};
+  const range = {minTrophies:5050,maxTrophies:5060,direction:'defense'};
   const result = await queryLegendBandOverview(dir,range);
   assert.deepEqual([result.date,result.basis,result.from,result.to,result.cohortPlayers,result.samplePlayers],[date,'baseline',week1,week2,2,8]);
   assert.deepEqual(result.rows.map(row => [row.tag,row.name,row.source,row.globalRank,row.trophies,row.regionRankDate]),
@@ -57,6 +57,7 @@ test('万人杯段按同批实测杯数包含两个端点，双方视角和战�
   assert.deepEqual([result.battles,result.identified,result.identifiedScored,result.scored,result.threeStars],[5,4,3,4,2]);
   assert.deepEqual(result.strategies.map(s => [s.strategy,s.scoredCount,s.threeStarCount,s.playerCount]),[['蓝胖',2,0,1],['龙流',1,1,1]]);
   assert.equal(result.strategies[0].topPlayers[0].playerName,'n4');
+  assert.equal(result.strategies[0].highestRatePlayers,undefined);
   assert.equal(result.strategies[0].lineups[0].playerName,'n3');
   assert.equal(result.strategies[0].lineups[0].defenderTag,'#T4');
   assert.ok(result.strategies[0].lineups[0].army.troops.length);
@@ -77,6 +78,57 @@ test('万人杯段按同批实测杯数包含两个端点，双方视角和战�
   const file = await bandCsv(dir,{...range,direction:'attack',strategy:'龙流'});
   assert.match(file.text,/#T4/);
   assert.doesNotMatch(file.text,/#T3/);
+});
+
+test('万人默认以进攻方在杯段内的有效进攻比较三星率，列出所有等率玩家', async t => {
+  const dir = await directory(t);
+  const players = ['A','B','C','D','E','F','G','Z'].map((id,index) => ({
+    tag:'#P'+id,name:'玩家'+id,trophies:5050+index,source:'region',reportOk:true,
+  }));
+  let battleMinute = 0;
+  const battles = [];
+  function add(attackerTag, strategy, stars, defenderTag = '#BASE') {
+    battles.push({attackerTag,defenderTag,timestamp:new Date(Date.UTC(2026,11,1,7,battleMinute++)).toISOString(),
+      strategy,stars,attackObserved:true});
+  }
+  // A has 2/4, B,C,D and E have 1/2. Unknown stars and other strategies cannot break their tie.
+  for (const stars of [3,3,1,2]) add('#PA','气球冰狗',stars);
+  for (const tag of ['#PB','#PC','#PD','#PE']) for (const stars of [2,3]) add(tag,'气球冰狗',stars);
+  add('#PB','气球冰狗',null);
+  add('#PC','龙流',3);
+  add('#PF','气球冰狗',1);
+  add('#PG','气球冰狗',null);
+  add('#PZ','气球冰狗',3);
+  for (const stars of [3,2,3]) add('#OUT','气球冰狗',stars,'#PF');
+  add('#OUT','龙流',3,'#PF');
+  add('#OUT','气球冰狗',2,'#PG');
+  await saveLegendSample(dir,fixture({players,battles}));
+  const range = {minTrophies:5050,maxTrophies:5056};
+  const view = await queryLegendBandOverview(dir,range);
+  assert.equal(view.direction,'attack');
+  const dogs = view.strategies.find(s => s.strategy==='气球冰狗');
+  assert.deepEqual([dogs.playerCount,dogs.threeStarCount,dogs.scoredCount,view.identifiedScored],[6,6,13,14]);
+  assert.deepEqual(dogs.highestRatePlayers.map(p => [p.playerTag,p.threeStarCount,p.scoredCount,p.threeStarRate]),
+    [['#PA',2,4,.5],['#PE',1,2,.5],['#PD',1,2,.5],['#PC',1,2,.5],['#PB',1,2,.5]]);
+  const criterion = {...range,sort:'attackRate',order:'desc'};
+  const attack = await queryLegendBandOverview(dir,{...criterion,strategy:'气球冰狗'});
+  assert.deepEqual(attack.rows.map(p => p.tag),['#PA','#PE','#PD','#PC','#PB','#PF']);
+  const playerC = attack.rows.find(p => p.tag === '#PC');
+  assert.deepEqual([playerC.strategyCount,playerC.strategyThreeStars,playerC.strategyRate,playerC.attackRate],[2,1,.5,2/3]);
+  const all = await queryLegendBandOverview(dir,criterion);
+  assert.equal(all.rows[0].tag,'#PC');
+  assert.equal(all.rows[0].strategyRate,null);
+  const defenseCriteria = {...range,direction:'defense',strategy:'气球冰狗'};
+  const defense = await queryLegendBandOverview(dir,{...defenseCriteria,sort:'defenseRate',order:'asc'});
+  assert.deepEqual(defense.rows.map(p => [p.tag,p.strategyCount,p.strategyThreeStars,p.strategyRate,p.defenseRate]),
+    [['#PG',1,0,0,0],['#PF',3,2,2/3,.75]]);
+  const mostDefended = await queryLegendBandOverview(dir,{...defenseCriteria,sort:'defenses',order:'desc'});
+  assert.equal(mostDefended.rows[0].tag,'#PF');
+  const csv = await bandCsv(dir,defenseCriteria);
+  assert.match(csv.text,/"该流派对手三星率"/);
+  assert.match(csv.text,/"#PF"[^\r\n]+"75.00%","气球冰狗",3,"66.67%"/);
+  const wider = await queryLegendBandOverview(dir,{...range,maxTrophies:5057});
+  assert.deepEqual(wider.strategies.find(s => s.strategy==='气球冰狗').highestRatePlayers.map(p => p.playerTag),['#PZ']);
 });
 
 test('压缩按联赛日存档，重复抓取合并攻防证据且保留失败记录，过往无杯数时不错误分桶', async t => {

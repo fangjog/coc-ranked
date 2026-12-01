@@ -266,7 +266,11 @@ function compareStrategyResults(a, b) {
   return b.threeStarRate - a.threeStarRate || b.scoredCount - a.scoredCount;
 }
 
-export function legendStrategyLeaderboard(rows, metricsByTag) {
+function compareStrategyPlayers(a, b) {
+  return compareStrategyResults(a, b) || a.rank - b.rank || a.playerTag.localeCompare(b.playerTag);
+}
+
+export function legendStrategyLeaderboard(rows, metricsByTag, { includeHighestRatePlayers = false } = {}) {
   const groups = new Map();
   for (const { playerTag, playerName, rank } of rows) {
     for (const { strategy, scoredCount, threeStarCount, sampleArmy } of metricsByTag.get(playerTag)?.strategies ?? []) {
@@ -274,6 +278,7 @@ export function legendStrategyLeaderboard(rows, metricsByTag) {
       let group = groups.get(strategy);
       if (!group) {
         group = { strategy, scoredCount: 0, threeStarCount: 0, playerCount: 0, topPlayers: [], lineups: [] };
+        if (includeHighestRatePlayers) group.highestRatePlayers = [];
         groups.set(strategy, group);
       }
       group.scoredCount += scoredCount;
@@ -281,8 +286,13 @@ export function legendStrategyLeaderboard(rows, metricsByTag) {
       group.playerCount++;
       const player = { playerTag, playerName, rank, scoredCount, threeStarCount, threeStarRate: threeStarCount / scoredCount };
       const leaders = group.topPlayers;
-      const position = leaders.findIndex(other =>
-        (compareStrategyResults(player, other) || player.rank - other.rank || playerTag.localeCompare(other.playerTag)) < 0);
+      if (includeHighestRatePlayers) {
+        const best = leaders[0];
+        const difference = best ? threeStarCount * best.scoredCount - best.threeStarCount * scoredCount : 1;
+        if (difference > 0) group.highestRatePlayers.length = 0;
+        if (difference >= 0) group.highestRatePlayers.push(player);
+      }
+      const position = leaders.findIndex(other => compareStrategyPlayers(player, other) < 0);
       if (position >= 0) {
         leaders.splice(position, 0, player);
         if (leaders.length > 3) leaders.pop();
@@ -298,6 +308,9 @@ export function legendStrategyLeaderboard(rows, metricsByTag) {
         if (samples.length > 3) samples.pop();
       }
     }
+  }
+  if (includeHighestRatePlayers) {
+    for (const group of groups.values()) group.highestRatePlayers.sort(compareStrategyPlayers);
   }
   return [...groups.values()].map(group => ({
     ...group,

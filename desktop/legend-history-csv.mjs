@@ -34,16 +34,17 @@ export async function strategyCsv(directory, input) {
   const rows = result.strategies.map(row => [result.from, result.to, defense ? "防守" : "进攻",
     row.strategy ?? "未识别", row.count, rate(row.usageRate), row.threeStars, row.scored,
     rate(row.threeStarRate), row.averageDestruction == null ? null : row.averageDestruction.toFixed(1) + "%"]);
-  rows.unshift(["开始联赛日", "结束联赛日", "视角", "流派", "场数", "出场率", defense ? "被三星场数" : "三星场数",
-    "有星数场数", defense ? "被三星率" : "三星率", defense ? "平均被摧毁率" : "平均摧毁率"]);
-  return { name: "传奇I-" + (defense ? "来袭" : "进攻") + "流派-" + result.from + "-" + result.to + ".csv", text: csv(rows) };
+  rows.unshift(["开始联赛日", "结束联赛日", "视角", "流派", "场数", "出场率", defense ? "对手三星场数" : "三星场数",
+    "有星数场数", defense ? "对手三星率" : "三星率", defense ? "平均被摧毁率" : "平均摧毁率"]);
+  return { name: "传奇I-" + (defense ? "防守" : "进攻") + "流派-" + result.from + "-" + result.to + ".csv", text: csv(rows) };
 }
 
 export async function bandCsv(directory, input) {
   const result = await queryLegendBandOverview(directory,input,true);
   const rows = result.rows.map(p => [result.date,result.from,result.to,p.tag,p.name,p.trophies,p.sampleRank,p.globalRank,
-    p.commonStrategy,p.attacks,rate(p.attackRate),p.defenses,rate(p.defenseRate),input.strategy || null,p.strategyCount]);
+    p.commonStrategy,p.attacks,rate(p.attackRate),p.defenses,rate(p.defenseRate),input.strategy || null,p.strategyCount,rate(p.strategyRate)]);
   rows.unshift(["杯数日期","战报开始联赛日","战报结束联赛日","玩家标签","玩家名","杯数","样本内名次","官方全球名次",
-    "常用进攻流派","进攻场数","进攻三星率","防守场数","被三星率",result.direction === "defense" ? "所选来袭流派" : "所选进攻流派","该流派场数"]);
+    "常用进攻流派","进攻场数","进攻三星率","防守场数","对手三星率",result.direction === "defense" ? "所选对手流派" : "所选进攻流派","该流派场数",
+    result.direction === "defense" ? "该流派对手三星率" : "该流派进攻三星率"]);
   return {name:"传奇I-万人杯段-"+result.date+".csv",text:csv(rows)};
 }

@@ -21,6 +21,6 @@ test("UTF-8 CSV includes the whole selected ranking and keeps formula-like playe
   assert.match(roster.text, /#AA73"/);
   assert.doesNotMatch(roster.text, /#AA74"/);
   const stats = await strategyCsv(directory, { from: "2026-12-01", to: "2026-12-01", direction: "defense" });
-  assert.match(stats.text, /被三星场数/);
+  assert.match(stats.text, /对手三星场数/);
   assert.match(stats.text, /"龙流",1,"100\.00%",1,1,"100\.00%","100\.0%"/);
 });

@@ -57,3 +57,34 @@ test("the overview keeps its network and strategy chart distinct as leaderboard 
   assert.match(html, />刷新<\/button>/);
   assert.doesNotMatch(html, /榜单口径|杯数范围|名次范围|13:30 快照|>应用<\/button>/);
 });
+
+test("archive strategy chart distinguishes the aggregate rate, all tied attack leaders, and opponent attacks", async t => {
+  const vite = await createServer({
+    configFile: false, esbuild: { jsx: "automatic" }, optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, watch: null, ws: false },
+  });
+  t.after(() => vite.close());
+  const { default: StrategyChart } = await vite.ssrLoadModule("/src/OverviewStrategyChart.jsx");
+  const players = ["#A", "#B", "#C", "#D"].map(playerTag => ({
+    playerTag, playerName: playerTag, scoredCount: 2, threeStarCount: 2, threeStarRate: 1,
+  }));
+  const strategy = {strategy: "气球冰狗", playerCount: 5, scoredCount: 10, threeStarCount: 8, threeStarRate: 0.8,
+    topPlayers: players.slice(0, 3), highestRatePlayers: players};
+  const other = { strategy: "龙流", playerCount: 1, scoredCount: 10, threeStarCount: 3, threeStarRate: 0.3, topPlayers: [], highestRatePlayers: [] };
+  const chart = (defense, selectedStrategy = "气球冰狗") => renderToStaticMarkup(createElement(StrategyChart, {strategies: [strategy, other], total: 20, selectedStrategy, defense}));
+  const attack = chart(false);
+  assert.match(attack, /<dt>出场率<\/dt><dd>50%/);
+  assert.match(attack, /<dt>三星率<\/dt><dd>80%/);
+  assert.match(attack, /<dt>最高三星率<\/dt><dd>100%/);
+  assert.match(attack, /aria-expanded="false"[^>]*>4 人并列/);
+  const defense = chart(true);
+  assert.match(defense, /<dt>三星率<\/dt><dd>80%/);
+  assert.doesNotMatch(defense, /被三星率|受袭玩家|最高三星率|人并列|流派第一/);
+  const all = chart(false, null);
+  assert.match(all, /aria-label="全部流派"/);
+  assert.match(all, /2 种流派 · 20 场有效进攻 · 三星率 55%/);
+  assert.match(all, />4 人并列/);
+  assert.doesNotMatch(all, /aria-label="流派详情"/);
+  assert.match(all, /data-strategy="气球冰狗"[^>]*aria-pressed="false"[^>]*tabindex="0"/);
+  assert.match(all, /data-strategy="龙流"[^>]*aria-pressed="false"/);
+});

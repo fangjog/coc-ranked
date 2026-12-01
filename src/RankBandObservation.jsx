@@ -50,7 +50,7 @@ export default function RankBandObservation({ files, revision, onLookupPlayer })
   }, [revision, open, baselineDate, baseline, state]);
   const current = baselineDate ? baseline?.date === baselineDate ? baseline : null : state;
   const data = current?.data;
-  const columns = ["观测时全球名次", "玩家", "杯数", ...(baselineDate ? [] : ["常用进攻流派", "最常见来袭"]), "观测时间"];
+  const columns = ["观测时全球名次", "玩家", "杯数", ...(baselineDate ? [] : ["常用进攻流派", "对手常用流派"]), "观测时间"];
   return <details className="history-days rank-band-observation" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>全球第 5000–5100 名 · 实测样本</summary>
     {open && (state?.revision !== revision ? <p role="status">正在读取官方名次补样…</p> : <>

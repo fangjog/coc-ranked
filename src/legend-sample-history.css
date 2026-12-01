@@ -23,15 +23,12 @@
 .history-trend { margin-block: 12px; }
 .history-trend .trophy-positive { color: var(--positive); }
 .history-trend .trophy-negative { color: var(--negative); }
-.band-tools, .band-heading, .band-paging, .band-presets, .band-input, .band-input label {
+.band-tools, .band-heading, .band-paging, .band-input, .band-input label {
   display: flex; align-items: center; flex-wrap: wrap; gap: 7px;
 }
 .band-tools { gap: 10px 18px; border-block: 1px solid var(--line); padding: 10px 0; margin-bottom: 10px; }
 .band-input label { width: auto; font-weight: 600; }
 .band-input input { width: 80px; min-height: 33px; }
-.band-presets { gap: 3px; }
-.band-presets button { background: transparent; border-color: transparent; min-height: 28px; padding: 2px 7px; }
-.band-presets button[aria-pressed="true"] { background: var(--hover); color: var(--blue-strong); }
 .band-tools > .metric-control, .band-paging { margin-left: auto; }
 .band-readings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin: 12px 0; background: var(--surface);
   border: 1px solid var(--overview-line); border-radius: 8px; overflow: hidden; }

@@ -67,7 +67,7 @@ function HistoryFilters({ form, setForm, onSubmit, busy, hasBaseline }) {
     </> : <label>{form.mode === "week" ? "周内日期" : "联赛日"}<input type="date" required value={form.anchor} onChange={e => set({ anchor: e.target.value, from: e.target.value, to: e.target.value })}/></label>}
     <label>统计视角
       <select value={form.direction} onChange={e => set({ direction: e.target.value })}>
-        <option value="attack">进攻 · 玩家使用的流派</option><option value="defense">防守 · 对手来袭流派</option>
+        <option value="attack">进攻 · 玩家使用的流派</option><option value="defense">防守 · 对手使用的流派</option>
       </select>
     </label>
     {hasBaseline && <label>杯数参照<select value={form.basis} onChange={e => set({ basis: e.target.value })}>
@@ -89,7 +89,7 @@ function HistoryFilters({ form, setForm, onSubmit, busy, hasBaseline }) {
 export function HistoryResults({ result, query }) {
   const defense = query.direction === "defense";
   return <div className="history-results">
-    <div className="legend-board-header"><h3>{defense ? "对手来袭流派" : "玩家进攻流派"}</h3>
+    <div className="legend-board-header"><h3>{defense ? "对手使用的流派" : "玩家使用的流派"}</h3>
       <HistoryCsvButton view="strategies" query={query} disabled={!result.strategies.length}/>
     </div>
     <p className="history-period">{queryCaption(query)}{query.basis === "baseline" && " · 13:30 基准"}</p>
@@ -97,14 +97,14 @@ export function HistoryResults({ result, query }) {
       <div><dt>快照玩家</dt><dd>{number.format(result.players)}</dd></div>
       <div><dt>{defense ? "已收录防守" : "已收录进攻"}</dt><dd>{number.format(result.battles)}</dd></div>
       <div><dt>已识别流派场次</dt><dd>{number.format(result.identified)}</dd></div>
-      <div><dt>{defense ? "被三星率" : "三星率"}</dt><dd>{rate(result.scored ? result.threeStars / result.scored : null)}</dd></div>
+      <div><dt>三星率</dt><dd>{rate(result.scored ? result.threeStars / result.scored : null)}</dd></div>
     </dl>
     <p className="history-coverage">三星 {number.format(result.threeStars)} / 有星数 {number.format(result.scored)} 场
       {result.missingSnapshotBattles > 0 && <> · {number.format(result.missingSnapshotBattles)} 场缺少同日玩家快照</>}
     </p>
     {result.strategies.length ? <div className="legend-table-card"><table className="legend-table history-table">
       <thead><tr><th scope="col">流派</th><th scope="col">场次</th><th scope="col" title="该流派有星数场数 ÷ 全部已识别且有星数的场数">出场率</th>
-        <th scope="col">{defense ? "被三星 / 有星数" : "三星 / 有星数"}</th><th scope="col">{defense ? "被三星率" : "三星率"}</th>
+        <th scope="col">三星 / 有星数</th><th scope="col">三星率</th>
         <th scope="col">{defense ? "平均被摧毁率" : "平均摧毁率"}</th></tr></thead>
       <tbody>{result.strategies.map(row => <tr key={row.strategy ?? ""}>
         <th scope="row">{row.strategy || "未识别"}</th><td>{number.format(row.count)}</td><td>{rate(row.usageRate)}</td>
@@ -116,7 +116,7 @@ export function HistoryResults({ result, query }) {
       <summary>逐日统计</summary>
       <div className="legend-table-card"><table className="legend-table history-table">
         <thead><tr><th scope="col">联赛日</th><th scope="col">快照玩家</th><th scope="col">{defense ? "防守场数" : "进攻场数"}</th>
-          <th scope="col">已识别场数</th><th scope="col">{defense ? "被三星率" : "三星率"}</th></tr></thead>
+          <th scope="col">已识别场数</th><th scope="col">三星率</th></tr></thead>
         <tbody>{result.days.map(day => <tr key={day.date}><th scope="row">{day.date}</th><td>{number.format(day.players)}</td>
           <td>{number.format(day.battles)}</td><td>{number.format(day.identified)}</td><td>{rate(day.scored ? day.threeStars / day.scored : null)}</td></tr>)}</tbody>
       </table></div>

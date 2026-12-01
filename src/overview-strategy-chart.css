@@ -94,7 +94,23 @@
   text-wrap: balance;
 }
 .overview-strategy-column[aria-pressed="true"] .overview-strategy-label { color: var(--overview-ink); font-weight: 700; }
+.overview-bar-hint { display: none; position: absolute; z-index: 2; bottom: 35%; left: 50%; transform: translateX(-50%); border: 1px solid var(--overview-line);
+  border-radius: 4px; padding: 4px 7px; background: var(--surface); color: var(--overview-ink); font-size: 12px; line-height: 1.4; text-align: left;
+  white-space: nowrap; pointer-events: none; }
+.overview-strategy-column:is(:hover, :focus-visible) .overview-bar-hint { display: block; }
+.overview-strategy-column:first-of-type .overview-bar-hint { left: 0; transform: none; }
+.overview-strategy-column:last-of-type .overview-bar-hint { left: auto; right: 0; transform: none; }
 .overview-strategy-details { padding: 13px 18px; border-top: 1px solid var(--overview-line); background: var(--subtle); border-radius: 0 0 8px 8px; }
+.overview-all-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.overview-all-heading h4 { margin: 0; color: var(--overview-ink); font-size: 17px; }
+.overview-all-heading span { color: var(--overview-muted); font-size: 12px; }
+.overview-all-scroll { overflow-x: auto; }
+.overview-all-table { width: 100%; min-width: 470px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.overview-all-table > :is(thead, tbody) > tr > * { padding: 5px 7px; border-bottom: 1px solid var(--line-soft); text-align: right; }
+.overview-all-table > :is(thead, tbody) > tr > th:first-child { text-align: left; }
+.overview-all-table > thead th { color: var(--overview-muted); font-weight: 500; white-space: nowrap; }
+.overview-all-table > tbody > tr > td[colspan] { text-align: left; }
+.overview-all-table .overview-leader-list { margin: 2px 0; }
 .overview-strategy-summary { display: flex; gap: 10px 26px; flex-wrap: wrap; align-items: start; }
 .overview-strategy-title { flex: 0 1 142px; }
 .overview-strategy-title h4 { margin: 0; color: var(--overview-ink); font-size: 17px; overflow-wrap: anywhere; }
@@ -115,6 +131,21 @@
 .overview-strategy-summary dd { margin: 1px 0 0; color: var(--overview-ink); font-size: 16px; font-weight: 700; }
 .overview-strategy-summary small { display: block; margin-top: 2px; font-weight: 400; }
 .overview-strategy-leader .legend-player-button { font-size: 14px; line-height: 1.5; }
+.overview-winners-toggle { margin-left: 8px; font-size: 12px; min-height: 26px; padding: 2px 8px; vertical-align: middle; }
+.overview-leader-list { width: min(100%, 640px); margin-block: 12px; padding: 10px 12px; box-sizing: border-box;
+  background: var(--surface); border: 1px solid var(--overview-line); border-radius: 6px; }
+.overview-leader-heading, .overview-leader-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.overview-leader-heading { justify-content: space-between; margin-bottom: 5px; }
+.overview-leader-heading h5 { margin: 0; color: var(--overview-ink); font-size: 14px; }
+.overview-leader-pages { color: var(--overview-muted); font-size: 12px; }
+.overview-leader-pages button { min-height: 26px; padding: 2px 7px; }
+.overview-leader-list table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.overview-leader-list th, .overview-leader-list td { padding: 5px 4px; border-bottom: 1px solid var(--line-soft); }
+.overview-leader-list th { text-align: left; }
+.overview-leader-list td, .overview-leader-list thead th:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.overview-leader-list thead th, .overview-leader-list small { color: var(--overview-muted); font-size: 12px; font-weight: 400; }
+.overview-leader-list small { display: block; }
+.overview-leader-list tbody tr:last-child > * { border-bottom: 0; }
 .overview-strategy-armies { margin-top: 11px; }
 .overview-strategy-armies h5 { margin: 0 0 4px; font-size: 13px; color: var(--overview-muted); }
 .overview-strategy-army { display: grid; grid-template-columns: minmax(0, 155px) minmax(0, 1fr); align-items: center; gap: 4px 12px; padding-block: 6px; border-top: 1px solid var(--line-soft); }
