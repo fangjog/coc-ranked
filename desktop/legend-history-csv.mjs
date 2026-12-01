@@ -59,16 +59,19 @@ export async function bandCsv(directory, input) {
   const result = await queryLegendBandOverview(directory,input,true);
   const history = input.historyPeriod === true;
   const defense = result.direction === "defense";
-  const rows = result.rows.map(p => [
-    ...(history ? [] : [result.date]), result.from, result.to, p.tag, p.name,
+  const rows = result.rows.map((p, index) => [
+    history ? index + 1 : result.date, result.from, result.to, p.tag, p.name,
     ...(history ? [] : [p.trophies, p.sampleRank, p.globalRank]),
-    p.commonStrategy, p.attacks, rate(p.attackRate), p.defenses, rate(p.defenseRate),
+    p.commonStrategy, ...(history ? [p.attackTrophies] : []), p.attacks, rate(p.attackRate),
+    p.defenses, rate(p.defenseRate),
+    ...(history ? [p.threeStars, p.attackScored, p.defenseThreeStars, p.defenseScored] : []),
     input.strategy || null, p.strategyCount, rate(p.strategyRate),
   ]);
   rows.unshift([
-    ...(history ? [] : ["杯数日期"]), "战报开始联赛日", "战报结束联赛日", "玩家标签", "玩家名",
+    history ? "序号" : "杯数日期", "战报开始联赛日", "战报结束联赛日", "玩家标签", "玩家名",
     ...(history ? [] : ["杯数", "样本内名次", "官方全球名次"]),
-    "常用进攻流派", "进攻场数", "进攻三星率", "防守场数", "对手三星率",
+    "常用进攻流派", ...(history ? ["已收录进攻得杯"] : []), "进攻场数", "进攻三星率", "防守场数", "对手三星率",
+    ...(history ? ["进攻三星场数", "有星数的进攻场数", "对手三星场数", "有星数的防守场数"] : []),
     defense ? "所选对手流派" : "所选进攻流派", "该流派场数", defense ? "该流派对手三星率" : "该流派进攻三星率",
   ]);
   const name = history ? historyFile(result, "玩家") : `传奇I-万人杯段-${result.date}.csv`;

@@ -16,7 +16,8 @@ function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, dire
     if (rankType === 'global' && rank == null) continue;
     if (!within(p.trophies,minTrophies,maxTrophies) || !within(rank,minRank,maxRank)) continue;
     selected.set(p.tag,{ ...p, attacks:0, defenses:0, threeStars:0, attackScored:0, defenseScored:0,
-      defenseThreeStars:0, commonStrategy:null, commonCount:0, attackRate:null, defenseRate:null });
+      defenseThreeStars:0, commonStrategy:null, commonCount:0, attackRate:null, defenseRate:null,
+      ...(historyPeriod && { attackTrophies:null, perfectDay:false }) });
     metrics.set(p.tag,{strategies:[]});
   }
   let battles=0, identified=0, identifiedScored=0, scored=0, threeStars=0;
@@ -53,6 +54,19 @@ function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, dire
           identified += r.n;
           identifiedScored += r.scored;
           metrics.get(r.tag).strategies.push({ strategy:r.strategy, scoredCount:r.scored, threeStarCount:r.stars });
+        }
+      }
+      if (historyPeriod) {
+        const cups = db.prepare(`SELECT b.attackerTag,
+          CASE WHEN count(b.attackTrophies) = count(*) THEN sum(b.attackTrophies) END AS trophies,
+          count(*) = 8 AND count(*) FILTER (WHERE b.attackTrophies = 40) = 8 AS perfectDay
+          FROM battles b JOIN selectedTags c ON c.tag=b.attackerTag
+          JOIN historyMembers h ON h.tag=b.attackerTag AND h.day=b.day
+          WHERE b.day BETWEEN ? AND ? GROUP BY b.attackerTag`);
+        for (const row of cups.iterate(from,to)) {
+          const player = selected.get(row.attackerTag);
+          player.attackTrophies = row.trophies;
+          player.perfectDay = from === to && Boolean(row.perfectDay);
         }
       }
     }
@@ -101,31 +115,39 @@ export function bandResult(db, roster, context, input, bounds, exportAll) {
   const key = {rank:'sampleRank',sampleRank:'sampleRank',globalRank:'globalRank',trophies:'trophies',
     attacks:attackStrategy ? 'strategyCount' : 'attacks', attackRate:attackStrategy ? 'strategyRate' : 'attackRate',
     defenses:defenseStrategy ? 'strategyCount' : 'defenses', defenseRate:defenseStrategy ? 'strategyRate' : 'defenseRate',
-    strategyCount:'strategyCount'}[sort];
+    strategyCount:'strategyCount', ...(context.historyPeriod && { attackTrophies:'attackTrophies' })}[sort];
   if (!key || !['attack','defense'].includes(direction) || !['asc','desc'].includes(order) || !['sample','global'].includes(rankType))
     throw new Error('不支持的杯段排序或攻防视角。');
-  const id = JSON.stringify([context.from,context.to,bounds,rankType,direction]);
+  const denominator = {strategyRate:'strategyCount',
+    ...(context.historyPeriod && {attackRate:'attackScored', defenseRate:'defenseScored'})}[key];
+  const id = JSON.stringify([context.from,context.to,context.historyPeriod,bounds,rankType,direction]);
   if (cached?.db !== db || cached.roster !== roster || cached.id !== id)
     cached = {db,roster,id,band:collectBand(db,roster,context,bounds,rankType,direction)};
   const {all,selected,metrics, ...stats} = cached.band;
+  const singleAttackDay = context.historyPeriod && direction === 'attack' && context.from === context.to;
+  let perfectDayPlayers = singleAttackDay ? 0 : null;
   const rows = [];
   for (const p of selected.values()) {
-    if (input.playerTag && p.tag !== input.playerTag) continue;
     const strategy = input.strategy && metrics.get(p.tag).strategies.find(s => s.strategy === input.strategy);
     if (input.strategy && !strategy?.scoredCount) continue;
+    if (singleAttackDay) {
+      if (p.perfectDay) perfectDayPlayers++;
+      else if (input.onlyPerfectDay === true) continue;
+    }
+    if (input.playerTag && p.tag !== input.playerTag) continue;
     rows.push({...p, strategyCount:strategy?.scoredCount ?? null, strategyThreeStars:strategy?.threeStarCount ?? null,
       strategyRate:strategy ? strategy.threeStarCount / strategy.scoredCount : null});
   }
   rows.sort((a,b) => {
     const av=a[key], bv=b[key];
     return Number(av==null)-Number(bv==null) || ((av ?? 0)-(bv ?? 0))*(order==='asc'?1:-1)
-      || (key === 'strategyRate' ? b.strategyCount-a.strategyCount : 0)
+      || (denominator ? b[denominator]-a[denominator] : 0)
       || (a.sampleRank ?? Infinity)-(b.sampleRank ?? Infinity) || a.tag.localeCompare(b.tag);
   });
   const pageSize = [25,50,100,200].includes(Number(input.pageSize)) ? Number(input.pageSize) : 50;
   const page = Math.min(Math.max(1,Math.trunc(Number(input.page)) || 1),Math.max(1,Math.ceil(rows.length/pageSize)));
   const result = {...context,...stats,direction,strategy:input.strategy || null,samplePlayers:roster.rows.length,cohortPlayers:selected.size,total:rows.length,page,pageSize,
-    rows:exportAll ? rows : rows.slice((page-1)*pageSize,page*pageSize)};
+    perfectDayPlayers, rows:exportAll ? rows : rows.slice((page-1)*pageSize,page*pageSize)};
   if (input.playerTag) {
     result.battlesRows = [];
     if (rows.length && context.from && context.to) {

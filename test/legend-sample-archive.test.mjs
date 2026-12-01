@@ -172,6 +172,48 @@ test('历史区间按每天自己的基准或观察名册计算，跨天去重�
   assert.deepEqual([none.total,none.battles,none.page,none.rows.length],[0,0,1,0]);
 });
 
+test('历史单日 320 杯按八场实际进攻得杯确认，跨流派统计，缺明细时保留未知',async t => {
+  const dir=await directory(t),day='2026-12-01';
+  const tags=['#ONE','#SIX','#MIX','#OTHER','#MISSING','#SEVEN','#ZERO','#EMPTY'];
+  const players=tags.map((tag,i)=>({tag,trophies:5200-i}));
+  const battles=[];
+  function hits(tag,count,settings={}) {
+    for(let i=0;i<count;i++) battles.push({attackerTag:tag,defenderTag:'#DEF',
+      timestamp:new Date(Date.UTC(2026,11,1,7,i)).toISOString(),
+      stars:3,attackTrophies:40,strategy:'龙流',attackObserved:true,
+      ...(i===count-1 ? settings.last : {}),...settings.all});
+  }
+  hits('#ONE',1);
+  hits('#SIX',6);
+  hits('#MIX',8,{last:{strategy:'蓝胖'}});
+  hits('#OTHER',8,{all:{strategy:'蓝胖'}});
+  hits('#MISSING',8,{last:{attackTrophies:null,attackObserved:false,defenseObserved:true,defenseTrophies:-40}});
+  hits('#SEVEN',8,{last:{stars:2,attackTrophies:25}});
+  hits('#ZERO',1,{all:{stars:0,attackTrophies:0}});
+  await saveLegendSample(dir,fixture({players,battles}));
+  const query={historyPeriod:true,from:day,to:day,direction:'attack',sort:'attackRate',order:'desc'};
+  const view=await queryLegendBandOverview(dir,query);
+  assert.equal(view.perfectDayPlayers,2);
+  assert.deepEqual(view.rows.map(r=>[r.tag,r.attackTrophies]),[
+    ['#MIX',320],['#OTHER',320],['#MISSING',null],['#SIX',240],['#ONE',40],['#SEVEN',305],['#ZERO',0],['#EMPTY',null]]);
+  assert.equal(view.rows.find(r=>r.tag==='#SEVEN').attackRate,7/8);
+  const perfect=await queryLegendBandOverview(dir,{...query,onlyPerfectDay:true},true);
+  assert.deepEqual([perfect.total,perfect.perfectDayPlayers,perfect.rows.map(r=>r.tag)],[2,2,['#MIX','#OTHER']]);
+  assert.deepEqual([perfect.battles,perfect.strategies],[view.battles,view.strategies]);
+  const strategy=await queryLegendBandOverview(dir,{...query,strategy:'龙流',onlyPerfectDay:true});
+  assert.deepEqual([strategy.perfectDayPlayers,strategy.total,strategy.rows[0].strategyCount,strategy.rows[0].attackTrophies],[1,1,7,320]);
+  const detail=await queryLegendBandOverview(dir,{...query,playerTag:'#MIX'});
+  assert.equal(detail.perfectDayPlayers,2);
+  assert.equal(detail.battlesRows.length,8);
+  const ascending=await queryLegendBandOverview(dir,{...query,sort:'attackTrophies',order:'asc'});
+  assert.equal(ascending.rows[0].tag,'#ZERO');
+  assert.ok(ascending.rows.slice(-2).every(r=>r.attackTrophies==null));
+  for(const outside of [{to:'2026-12-02'},{direction:'defense'}]){
+    const other=await queryLegendBandOverview(dir,{...query,...outside,onlyPerfectDay:true});
+    assert.deepEqual([other.perfectDayPlayers,other.total,other.rows.find(r=>r.tag==='#MIX').attackTrophies],[null,tags.length,320]);
+  }
+});
+
 test('旧滚动档的前一日只呈现有该日实测记录的主体，保留历史班次和无记录日期',async t => {
   const dir=await directory(t),from='2026-11-30';
   const old=fixture();

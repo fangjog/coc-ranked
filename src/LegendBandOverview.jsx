@@ -102,45 +102,82 @@ const columns = [
   { key: "attacks", label: "进攻场次" }, { key: "attackRate", label: "三星率" },
   { key: "defenses", label: "防守场次" }, { key: "defenseRate", label: "对手三星率" },
 ];
+const attackTrophiesColumn = { key: "attackTrophies", label: "进攻得杯", title: "所选时段全部已收录进攻的得杯合计，缺少得杯记录时显示 —" };
+
+function RosterPages({ data, history, pending, onPage, bottom = false }) {
+  const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const offset = (data.page - 1) * data.pageSize;
+  return <nav className={"roster-pages" + (bottom ? " roster-pages-bottom" : "")} aria-label={bottom ? "表底翻页" : "表头翻页"}>
+    {history && data.total > 0 && <span className="roster-range">第 {scoreText(offset + 1)}–{scoreText(offset + data.rows.length)} 位，共 {scoreText(data.total)} 人</span>}
+    <button type="button" disabled={pending || data.page <= 1} onClick={() => onPage(data.page - 1)}>上一页</button>
+    <span>{data.page} / {pages} 页</span>
+    <button type="button" disabled={pending || data.page >= pages} onClick={() => onPage(data.page + 1)}>下一页</button>
+  </nav>;
+}
+
+function RosterRate({ stars, scored, showCounts, defense }) {
+  return <td>{rate(stars, scored)}
+    {showCounts && scored > 0 && <small title={defense ? "对手三星场数 / 防守有星数的场数" : "进攻三星场数 / 进攻有星数的场数"}>
+      {scoreText(stars)} / {scoreText(scored)} 场</small>}</td>;
+}
 
 function BandRoster({ data, query, update, pending, revision, onLookupPlayer }) {
   const [expanded, setExpanded] = useState(null);
-  const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const heading = useRef(null);
+  const returnToHeading = useRef(false);
+  const history = query.historyPeriod;
+  function turnPage(page) {
+    returnToHeading.current = Boolean(history);
+    setExpanded(null);
+    update({ page });
+  }
+  useLayoutEffect(() => {
+    if (!returnToHeading.current || pending) return;
+    returnToHeading.current = false;
+    heading.current?.scrollIntoView({ block: "start", inline: "nearest" });
+    heading.current?.focus({ preventScroll: true });
+  }, [data.page, pending]);
   const sort = { key: query.sort, ascending: query.order === "asc" };
   const attackStrategy = data.strategy && data.direction === "attack";
   const defenseStrategy = data.strategy && data.direction === "defense";
   const sortHead = (column, label = column.label) => <SortHeader key={column.key} column={{ ...column, label }} sort={sort}
     onSort={({ key, ascending }) => update({ sort: key, order: ascending ? "asc" : "desc", page: 1 })}/>;
-  const title = query.historyPeriod ? "历史玩家" : "杯段玩家";
-  return <section className="band-roster" aria-label={title}>
-    <div className="band-heading"><h3>{title} <small>{scoreText(data.total)} 人</small></h3>
+  const title = history ? "历史玩家" : "杯段玩家";
+  const singleAttackDay = history && query.direction === "attack" && query.from === query.to;
+  return <section className="band-roster" aria-label={title} aria-busy={pending}>
+    <div className="band-heading"><h3 ref={heading} tabIndex={-1}>{title}{(!history || !data.total) && <small> {scoreText(data.total)} 人</small>}</h3>
+      {singleAttackDay && <button type="button" className="roster-perfect" aria-pressed={Boolean(query.onlyPerfectDay)}
+        title="查看当天 8 次进攻各得 40 杯的玩家" disabled={pending || (!query.onlyPerfectDay && !data.perfectDayPlayers)}
+        onClick={() => { setExpanded(null); update({ onlyPerfectDay: !query.onlyPerfectDay, page: 1 }); }}>
+        进攻 320 杯 · {scoreText(data.perfectDayPlayers)} 人</button>}
       {query.strategy && <button type="button" onClick={() => update({ strategy: undefined, page: 1 })} aria-label="清除流派筛选">{query.strategy} ×</button>}
       <div className="band-paging">{query.historyPeriod && <HistoryCsvButton view="strategies" query={query} label="导出流派 CSV" disabled={pending || !data.identifiedScored}/>}
         <HistoryCsvButton view="bandPlayers" query={query} label={query.historyPeriod ? "导出玩家 CSV" : undefined} disabled={pending || !data.total}/>
-        <button type="button" disabled={pending || data.page <= 1} onClick={() => update({ page: data.page - 1 })}>上一页</button>
-        <span>{data.page} / {pages}</span>
-        <button type="button" disabled={pending || data.page >= pages} onClick={() => update({ page: data.page + 1 })}>下一页</button></div>
+        <RosterPages data={data} history={history} pending={pending} onPage={turnPage}/></div>
     </div>
     {data.rows.length ? <div className="legend-table-card band-table-scroll"><table className={"legend-table band-table" + (query.historyPeriod ? " period-table" : "")}>
-      <thead><tr>{!query.historyPeriod && sortHead(columns[0])}<th scope="col">玩家</th>{!query.historyPeriod && sortHead(columns[1])}<th scope="col">常用进攻流派</th>
+      <thead><tr>{history ? <th scope="col" className="roster-number">序号</th> : sortHead(columns[0])}<th scope="col">玩家</th>{!history && sortHead(columns[1])}<th scope="col">常用进攻流派</th>
         {sortHead(columns[2], attackStrategy ? "本流派进攻场次" : columns[2].label)}
-        {sortHead(columns[3], attackStrategy ? "本流派进攻三星率" : columns[3].label)}
+        {history && sortHead(attackTrophiesColumn, attackStrategy ? "全部进攻得杯" : attackTrophiesColumn.label)}
+        {sortHead(columns[3], attackStrategy ? "本流派进攻三星率" : history ? "进攻三星率" : columns[3].label)}
         {sortHead(columns[4], defenseStrategy ? "对阵本流派场次" : columns[4].label)}
         {sortHead(columns[5], defenseStrategy ? "本流派对手三星率" : columns[5].label)}</tr></thead>
-      <tbody>{data.rows.map(row => <Fragment key={row.tag}><tr>
-        {!query.historyPeriod && <td>{scoreText(row.sampleRank)}</td>}<th scope="row"><button type="button" className="legend-player-button" aria-expanded={expanded === row.tag}
+      <tbody>{data.rows.map((row, index) => <Fragment key={row.tag}><tr>
+        <td className={history ? "roster-number" : undefined}>{scoreText(history ? (data.page - 1) * data.pageSize + index + 1 : row.sampleRank)}</td><th scope="row"><button type="button" className="legend-player-button" aria-expanded={expanded === row.tag}
           onClick={() => setExpanded(expanded === row.tag ? null : row.tag)}>{row.name || row.tag}</button>{row.name && row.name !== row.tag && <small>{row.tag}</small>}</th>
         {!query.historyPeriod && <td>{scoreText(row.trophies)}</td>}<td>{row.commonStrategy || "—"}</td>
         <td>{scoreText(attackStrategy ? row.strategyCount : row.attacks)}</td>
-        <td>{attackStrategy ? rate(row.strategyThreeStars, row.strategyCount) : rate(row.threeStars, row.attackScored)}
-          {attackStrategy && <small>{row.strategyThreeStars} / {row.strategyCount} 场</small>}</td>
+        {history && <td><Trophy value={row.attackTrophies}/></td>}
+        <RosterRate stars={attackStrategy ? row.strategyThreeStars : row.threeStars} scored={attackStrategy ? row.strategyCount : row.attackScored}
+          showCounts={history || attackStrategy}/>
         <td>{scoreText(defenseStrategy ? row.strategyCount : row.defenses)}</td>
-        <td>{defenseStrategy ? rate(row.strategyThreeStars, row.strategyCount) : rate(row.defenseThreeStars, row.defenseScored)}
-          {defenseStrategy && <small>{row.strategyThreeStars} / {row.strategyCount} 场</small>}</td>
-      </tr>{expanded === row.tag && <tr><td colSpan={query.historyPeriod ? 6 : 8}>
+        <RosterRate stars={defenseStrategy ? row.strategyThreeStars : row.defenseThreeStars} scored={defenseStrategy ? row.strategyCount : row.defenseScored}
+          showCounts={history || defenseStrategy} defense/>
+      </tr>{expanded === row.tag && <tr><td colSpan={8}>
         <ArchivePlayer row={row} date={data.date} from={data.from} to={data.to} historyPeriod={query.historyPeriod} initialDirection={query.direction} strategy={query.strategy}
           minTrophies={query.minTrophies} maxTrophies={query.maxTrophies} revision={revision} onLookupPlayer={onLookupPlayer}/>
       </td></tr>}</Fragment>)}</tbody></table></div> : <p className="history-coverage">这个范围没有符合条件的已采集玩家。</p>}
+    {history && data.total > 0 && <RosterPages data={data} history={history} pending={pending} onPage={turnPage} bottom/>}
   </section>;
 }
 
@@ -178,7 +215,7 @@ export default function LegendBandOverview({ date, files, period, dateFilter, re
         <label>最高杯数<input inputMode="numeric" placeholder="不限" value={upper} onChange={e => setUpper(e.target.value)}/></label>
         <button type="submit">确定</button>
       </form>}
-      <Directions value={query.direction} onChange={direction => update({ direction, page: 1, strategy: undefined,
+      <Directions value={query.direction} onChange={direction => update({ direction, page: 1, strategy: undefined, onlyPerfectDay: undefined,
         ...(period && { sort: direction === "defense" ? "defenses" : "attacks", order: "desc" }) })}/>
     </div>
     {error && <p role="alert" className="feedback error">{error}</p>}
@@ -200,7 +237,7 @@ export default function LegendBandOverview({ date, files, period, dateFilter, re
         onSelectStrategy={strategy => update({ strategy: strategy || undefined, page: 1 })}
         onArchivePlayer={(player, strategy, direction) => setChartPlayer({ row: { tag: player.playerTag, name: player.playerName }, initialDirection: direction, strategy })}/> :
         <p className="empty-card">{period ? "所选日期" : "这个杯段"}暂无已识别流派且有星数的{defense ? "对手进攻" : "进攻"}记录。</p>}
-      <BandRoster data={data} query={query} revision={revision} pending={pending} update={update} onLookupPlayer={onLookupPlayer}/>
+      <BandRoster data={data} query={response.query} revision={revision} pending={pending} update={update} onLookupPlayer={onLookupPlayer}/>
       {chartPlayer && <ArchivedPlayerDialog {...chartPlayer} date={data.date} from={data.from} to={data.to} historyPeriod={query.historyPeriod} revision={revision}
         onClose={() => setChartPlayer(null)} onLookupPlayer={onLookupPlayer}/>}
     </>}

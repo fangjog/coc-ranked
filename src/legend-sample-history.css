@@ -29,11 +29,19 @@
 .band-readings small { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
 .band-heading { margin: 14px 0 8px; }
 .band-paging { color: var(--muted); font-size: 13px; }
+.band-heading h3[tabindex] { scroll-margin-top: 12px; }
+.roster-perfect[aria-pressed="true"] { background: var(--tint); border-color: var(--selected-line); color: var(--blue-strong); }
+.roster-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--muted); font-size: 13px; }
+.roster-pages-bottom { justify-content: flex-end; margin-block: 10px; }
+.roster-range, .roster-number { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .band-table-scroll { overflow-x: auto; }
 .band-table { min-width: 670px; }
 .band-table:not(.period-table) > :is(thead,tbody) > tr > :is(:nth-child(2),:nth-child(4)),
-.period-table > :is(thead,tbody) > tr > :is(:first-child,:nth-child(2)) { text-align: left; }
-.period-table { min-width: 560px; }
+.period-table > :is(thead,tbody) > tr > :is(:nth-child(2),:nth-child(3)) { text-align: left; }
+.period-table { min-width: 680px; }
+.period-table .roster-number { width: 54px; color: var(--muted); }
+.period-table > thead > tr > :nth-child(2) { width: 19%; }
+.period-table > thead .sort-button { white-space: normal; line-height: 1.3; text-wrap: balance; }
 .band-table > tbody > tr > td[colspan] { text-align: left; white-space: normal; background: var(--bg); }
 .archive-player-report { padding: 4px 8px 10px; }
 .archive-player-report h4 { margin: 0; }
