@@ -11,14 +11,14 @@ test("weekly history keeps the fixed roster's ranks, trophy band and basis when 
   const { makeHistoryQuery } = await vite.ssrLoadModule("/src/LegendSampleHistory.jsx");
   const { makeRosterQuery } = await vite.ssrLoadModule("/src/LegendSampleRoster.jsx");
   const { parseTrophyRange } = await vite.ssrLoadModule("/src/LegendBandOverview.jsx");
-  for (const input of ["5050-5060", "5050 至 5060", "５０５０～５０６０", "5050—5060"]) {
-    assert.deepEqual(parseTrophyRange(input), { minTrophies: 5050, maxTrophies: 5060 });
-  }
-  assert.deepEqual(parseTrophyRange("5000–5100"), { minTrophies: 5000, maxTrophies: 5100 });
-  assert.deepEqual(parseTrophyRange("5050"), { minTrophies: 5050, maxTrophies: 5050 });
-  assert.deepEqual(parseTrophyRange(""), {});
-  for (const invalid of ["0.5-50", "-5000", "5100-5050", "5050-", "5000--5100", "abc"]) {
-    assert.throws(() => parseTrophyRange(invalid));
+  assert.deepEqual(parseTrophyRange("5050", "5060"), { minTrophies: 5050, maxTrophies: 5060 });
+  assert.deepEqual(parseTrophyRange(" ５０００ ", "５１００"), { minTrophies: 5000, maxTrophies: 5100 });
+  assert.deepEqual(parseTrophyRange("5050", "5050"), { minTrophies: 5050, maxTrophies: 5050 });
+  assert.deepEqual(parseTrophyRange("0", ""), { minTrophies: 0, maxTrophies: undefined });
+  assert.deepEqual(parseTrophyRange("", "5100"), { minTrophies: undefined, maxTrophies: 5100 });
+  assert.deepEqual(parseTrophyRange("", ""), { minTrophies: undefined, maxTrophies: undefined });
+  for (const [low, high] of [["0.5", "50"], ["", "-5000"], ["5100", "5050"], ["5050-5060", ""], ["5000", "abc"], ["", "9007199254740992"]]) {
+    assert.throws(() => parseTrophyRange(low, high));
   }
   const form = { date: "2026-12-01", rankType: "region", locationId: "7", basis: "baseline",
     minRank: "10", maxRank: "30", minTrophies: "5100", maxTrophies: "" };

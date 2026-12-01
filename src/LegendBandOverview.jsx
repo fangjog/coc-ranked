@@ -10,20 +10,25 @@ import "./ranked-overview.css";
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const rate = (hits, scored) => scored > 0 ? percent.format(hits / scored) : "—";
 
-export function parseTrophyRange(input) {
+function trophyBound(input) {
   const value = input.normalize("NFKC").trim();
-  if (!value) return {};
-  const match = /^(\d+)(?:\s*[-‐‑‒–—−~至到]\s*(\d+))?$/u.exec(value);
-  if (!match) throw new Error("请输入整数杯数或完整区间，例如 5050–5060。");
-  const minTrophies = Number(match[1]);
-  const maxTrophies = Number(match[2] ?? match[1]);
-  if (!Number.isSafeInteger(minTrophies) || !Number.isSafeInteger(maxTrophies) || minTrophies > maxTrophies)
-    throw new Error("请检查杯数范围，最低杯数须小于或等于最高杯数。");
+  if (!value) return undefined;
+  const cups = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(cups)) throw new Error("杯数须为非负整数。");
+  return cups;
+}
+
+export function parseTrophyRange(lower, upper) {
+  const minTrophies = trophyBound(lower);
+  const maxTrophies = trophyBound(upper);
+  if (minTrophies != null && maxTrophies != null && minTrophies > maxTrophies)
+    throw new Error("最低杯数不能高于最高杯数。");
   return { minTrophies, maxTrophies };
 }
 
 function rangeText({ minTrophies, maxTrophies }) {
-  if (minTrophies == null) return "全部杯段";
+  if (minTrophies == null) return maxTrophies == null ? "全部杯段" : maxTrophies + " 杯及以下";
+  if (maxTrophies == null) return minTrophies + " 杯及以上";
   return (minTrophies === maxTrophies ? minTrophies : minTrophies + "–" + maxTrophies) + " 杯";
 }
 
@@ -126,7 +131,8 @@ function BandRoster({ data, query, update, pending, revision, onLookupPlayer }) 
 }
 
 export default function LegendBandOverview({ date, files, revision, onLookupPlayer }) {
-  const [input, setInput] = useState("");
+  const [lower, setLower] = useState("");
+  const [upper, setUpper] = useState("");
   const [error, setError] = useState("");
   const [chartPlayer, setChartPlayer] = useState(null);
   const [settings, setSettings] = useState({ direction: "defense", sort: "rank", order: "asc", page: 1, pageSize: 50 });
@@ -138,11 +144,13 @@ export default function LegendBandOverview({ date, files, revision, onLookupPlay
   const data = sameCohort ? response.data : null;
   const defense = query.direction === "defense";
   function update(patch) { setSettings(current => ({ ...current, ...patch })); }
-  function applyRange(text) {
+  function applyRange(low, high) {
     try {
-      const range = parseTrophyRange(text);
-      setError(""); setInput(text);
-      update({ minTrophies: range.minTrophies, maxTrophies: range.maxTrophies, strategy: undefined, page: 1 });
+      const range = parseTrophyRange(low, high);
+      setError("");
+      setLower(low);
+      setUpper(high);
+      update({ ...range, strategy: undefined, page: 1 });
     } catch (e) { setError(e.message); }
   }
   const bands = (response?.data?.bands || []).filter(b => b.players > 0).toSorted((a,b) => b.players - a.players)
@@ -152,14 +160,15 @@ export default function LegendBandOverview({ date, files, revision, onLookupPlay
   const caption = data?.from && data?.to ? data.from === data.to ? data.from : data.from + " 至 " + data.to : null;
   return <div className="ranked-overview band-overview">
     <div className="band-tools">
-      <form className="band-input" onSubmit={event => { event.preventDefault(); applyRange(input); }}>
-        <label>杯数范围<input aria-label="杯数范围" placeholder="例如 5050–5060" value={input} onChange={e => setInput(e.target.value)}/></label>
-        <button type="submit">筛选</button>
+      <form className="band-input" aria-label="杯数范围" onSubmit={event => { event.preventDefault(); applyRange(lower, upper); }}>
+        <label>最低杯数<input inputMode="numeric" placeholder="不限" value={lower} onChange={e => setLower(e.target.value)}/></label>
+        <label>最高杯数<input inputMode="numeric" placeholder="不限" value={upper} onChange={e => setUpper(e.target.value)}/></label>
+        <button type="submit">确定</button>
       </form>
       <div className="band-presets" role="group" aria-label="常见杯段">
-        <button type="button" aria-pressed={query.minTrophies == null} onClick={() => applyRange("")}>全部</button>
+        <button type="button" aria-pressed={query.minTrophies == null && query.maxTrophies == null} onClick={() => applyRange("", "")}>全部</button>
         {bands.map(b => <button key={b.min} type="button" aria-pressed={query.minTrophies === b.min && query.maxTrophies === b.max}
-          onClick={() => applyRange(b.min + "–" + b.max)}>{b.min}–{b.max}</button>)}
+          onClick={() => applyRange(String(b.min), String(b.max))}>{b.min}–{b.max}</button>)}
       </div>
       <Directions value={query.direction} onChange={direction => update({ direction, page: 1, strategy: undefined })}/>
     </div>
