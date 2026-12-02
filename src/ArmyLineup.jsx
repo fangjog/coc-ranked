@@ -164,7 +164,7 @@ function LineupDetail({ sections, label, onDismiss, trigger }) {
       {sections.filter(section => !section.hero).map(section => {
         const space = section.key === "clanCastleSpells" ? recordedSpellSpace(section.entries) : null;
         return <section key={section.label} className="lineup-detail-section">
-          <h4>{section.label}{space !== null && <small>已记录 {space} 格</small>}</h4>
+          <h4>{section.label}{space !== null && <span className="lineup-detail-space">已记录 {space} 格</span>}</h4>
           {section.entries.length ? <DetailUnits section={section} /> : <p className="lineup-missing-spells">战报未记录</p>}
         </section>;
       })}

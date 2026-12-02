@@ -120,8 +120,11 @@
   overscroll-behavior: contain;
 }
 .lineup-detail-section { max-inline-size: 100%; }
-.lineup-detail-section h4 { margin: 0 0 5px; font-size: 13px; color: var(--soft); }
-.lineup-detail-section h4 small { margin-inline-start: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.lineup-detail-section h4 {
+  display: flex; align-items: center; gap: 6px;
+  margin: 0 0 5px; font-size: 13px; line-height: 18px; white-space: nowrap; color: var(--soft);
+}
+.lineup-detail-space { color: var(--muted); font-size: 12px; font-weight: 400; }
 .lineup-missing-spells { margin: 0; color: var(--muted); font-size: 12px; }
 .lineup-detail-section ul {
   list-style: none;
