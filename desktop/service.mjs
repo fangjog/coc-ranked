@@ -202,7 +202,7 @@ export function createTemporaryGroupService({ snapshots, now = () => new Date(),
 
 export async function collectGroupedPlayer(input) {
   const result = await buildGroupedPlayerReport(input);
-  if (!result) throw new Error("这份小组战报未找到该玩家，请更新本周排位后再试。");
+  if (!result) throw new Error("这份小组战报未找到该玩家，请重新打开村庄战报。");
   return { ...result, battleViews: classifyBattleViews(result.battleViews) };
 }
 

@@ -101,8 +101,8 @@ function DeveloperKeyHelp({ busy, lookupQueue }) {
   );
 }
 
-export default function AccountPanel({ accounts, busy, hasReport, onSelect, onSaveAccount, onRemoveAccount, onSaveDeveloperToken,
-  onQuery, onSample, history = [], onLookupPlayer }) {
+export default function AccountPanel({ accounts, busy, onSelect, onSaveAccount, onRemoveAccount, onSaveDeveloperToken,
+  onSample, history = [], onLookupPlayer }) {
   const [editor, setEditor] = useState(null);
   const [allRecent, setAllRecent] = useState(false);
   const ipLookupQueue = useRef(Promise.resolve());
@@ -219,12 +219,8 @@ export default function AccountPanel({ accounts, busy, hasReport, onSelect, onSa
               {current && <span className="current-village-label">当前</span>}
               {account.clanTag && <small>部落 {account.clanTag}</small>}
             </button>
-            <div className="village-actions">
-              {current && <button type="button" disabled={busy || !accounts.hasDeveloperToken} onClick={onQuery}>
-                {hasReport ? "更新本周排位" : "查询本周排位"}</button>}
-              <button type="button" disabled={busy} onClick={() => editAccount(account)}
-                aria-label={`编辑村庄 ${account.name || account.tag}`}>编辑</button>
-            </div>
+            <button type="button" className="village-edit" disabled={busy} onClick={() => editAccount(account)}
+              aria-label={`编辑村庄 ${account.name || account.tag}`}>编辑</button>
           </li>;
         })}
       </ul> : <p className="village-empty">暂无常用村庄</p>}

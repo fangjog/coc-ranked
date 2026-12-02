@@ -16,13 +16,12 @@
 .village-identity strong { color: var(--blue); }
 .village-list small, .village-list time, .current-village-label { font-size: 12px; color: var(--muted); }
 .current-village-label { padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; color: var(--soft); }
-.village-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.village-list .village-actions button, .village-list .village-save { min-height: 34px; }
+.village-list .village-edit, .village-list .village-save { min-height: 34px; }
 .village-empty { margin: 18px 0 0; color: var(--muted); }
 .saved-history { margin-top: 24px; }
 @media (max-width: 560px) {
   .saved-villages-header .account-actions { gap: 5px; }
   .village-list li { flex-wrap: wrap; gap: 4px 8px; }
-  .village-actions { margin-left: auto; }
+  .village-edit { margin-left: auto; }
   .village-list time { margin-left: auto; }
 }

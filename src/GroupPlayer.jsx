@@ -40,7 +40,7 @@ function initialPlayer(players, focus, selectedTag) {
 
 // Weekly attack and defense records for any member of the ranked group.
 export default function GroupPlayer({ standings, groupBattles, battleViews, isSample, onLookupPlayer,
-  onOpenProfile, onReturn, focus, missingRecords = "本周缓存未包含该组员的逐场明细，可更新本周排位。" }) {
+  onOpenProfile, onReturn, focus, missingRecords = "本次战报暂无该组员的逐场明细。" }) {
   const players = [...standings].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
   const [playerTag, setPlayerTag] = useState(() => initialPlayer(players, focus, battleViews?.playerTag));
   const [kind, setKind] = useState(focus?.kind ?? "attacks");

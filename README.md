@@ -6,7 +6,7 @@
 
 1. 从 [GitHub Releases](https://github.com/fangjog/coc-ranked/releases/latest) 下载 `COC-Ranked-Setup-…-x64.exe` 并安装，或下载 `COC-Ranked-Portable-…-x64.exe` 直接使用。
 2. 在助手中点「设置令牌」或「管理令牌」，复制检测到的公网出口 IP，点击「申请地址」打开 Supercell 开发者后台。创建 API 密钥时把 IP 填入 **Allowed IP Addresses**，再回到助手保存密钥。
-3. 选择「添加村庄」，输入自己的国际服村庄 Tag，点击「查询本周排位」。游戏内短令牌可留空。
+3. 选择「添加村庄」，输入自己的国际服村庄 Tag。保存后点村庄名称即可查询最新战报。游戏内短令牌可留空。
 
 村庄资料、加密后的凭据和战报保存在本机数据库 `%APPDATA%\coc-ranked\coc-ranked.db`。首次升级时自动导入旧配置，并保留原文件。转发 Releases 链接即可让对方用自己的密钥查询。 [详细使用说明](使用说明.md)
 

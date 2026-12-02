@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import AccountPanel from "./AccountPanel.jsx";
 import LegendLeaderboard from "./LegendLeaderboard.jsx";
 import LegendSampleHistory from "./LegendSampleHistory.jsx";
@@ -6,6 +6,7 @@ import ReportDialog from "./ReportDialog.jsx";
 import TemporaryPlayer, { SavedPlayerHistory, TemporaryPlayerSearch, useTemporaryPlayerLookup } from "./TemporaryPlayer.jsx";
 import UpdatePanel from "./UpdatePanel.jsx";
 import VillageReport from "./VillageReport.jsx";
+import { createSavedVillageQuery } from "./saved-village-query.mjs";
 import { setThemePreference, themeLabels, useTheme } from "./theme.mjs";
 
 function ThemeSelect() {
@@ -49,9 +50,10 @@ export default function App() {
   const [entries, setEntries] = useState([]);
   const [accounts, setAccounts] = useState(emptyAccounts);
   const [accountLoading, setAccountLoading] = useState(true);
-  const [cached, setCached] = useState(undefined);
-  const readingReport = useRef(null);
+  const [globalStanding, setGlobalStanding] = useState(null);
+  const selectingAccount = useRef(null);
   const [tokenRevision, setTokenRevision] = useState(0);
+  const querySaved = useMemo(() => createSavedVillageQuery(window.cocApp), [tokenRevision]);
   const [busy, setBusy] = useState("");
   const [feedback, setFeedback] = useState(null);
   const working = useRef(false);
@@ -76,16 +78,6 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  const readCached = useCallback(tag => {
-    if (!tag) return Promise.resolve(null);
-    if (readingReport.current?.tag === tag) return readingReport.current.promise;
-    const promise = Promise.resolve().then(() => window.cocApp.cachedReport(tag)).catch(() => null)
-      .finally(() => {
-        if (readingReport.current?.promise === promise) readingReport.current = null;
-      });
-    readingReport.current = { tag, promise };
-    return promise;
-  }, []);
   useEffect(() => {
     let active = true;
     async function init() {
@@ -100,13 +92,18 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  // The overview only needs credentials. Rebuilding a saved weekly report can be expensive.
+  // The global leaderboard can locate a saved Legend I village outside its visible rows.
+  const showGlobalStanding = page === "global" && !top;
   useEffect(() => {
-    if (cached !== undefined || !accounts.selectedTag || (page !== "villages" && page !== "global")) return;
+    if (!showGlobalStanding || !accounts.selectedTag) return;
     let active = true;
-    void readCached(accounts.selectedTag).then(report => { if (active) setCached(report); });
+    window.cocApp.cachedReport(accounts.selectedTag).then(report => {
+      const battles = report?.raw?.battleViews;
+      if (active) setGlobalStanding(battles?.personalOnly && battles.playerTag === accounts.selectedTag
+        ? { tag: battles.playerTag, rank: battles.currentLegendRank, trophies: battles.currentLegendTrophies } : null);
+    }).catch(() => { if (active) setGlobalStanding(null); });
     return () => { active = false; };
-  }, [accounts.selectedTag, cached, page, readCached]);
+  }, [accounts.selectedTag, showGlobalStanding]);
 
   function startNavigation(keepLookup = false) {
     if (!keepLookup) lookup.dismiss();
@@ -175,42 +172,43 @@ export default function App() {
     }
   }
 
-  async function applyAccounts(result) {
-    setAccounts({ ...result, storageWarnings: accounts.storageWarnings });
-    if (result.selectedTag === accounts.selectedTag) return cached;
-    setCached(undefined);
-    const saved = await readCached(result.selectedTag);
-    setCached(saved);
-    return saved;
+  function applyAccounts(result) {
+    selectingAccount.current = null;
+    setAccounts(current => ({ ...result, storageWarnings: current.storageWarnings }));
   }
-  function openSaved(tag, refresh = false) {
+  async function openSaved(tag) {
     if (working.current || !tag) return;
-    const revision = startNavigation();
-    const item = newEntry({ kind: "saved", tag, name: accounts.accounts.find(a => a.tag === tag)?.name });
-    void run(refresh ? "正在更新本周排位…" : "正在读取村庄战报…", async () => {
-      let payload = cached;
-      if (tag !== accounts.selectedTag) payload = await applyAccounts(await window.cocApp.selectAccount(tag));
-      else if (payload === undefined) {
-        payload = await readCached(tag);
-        setCached(payload);
-      }
-      let failure;
-      if (canLookup && (!payload || refresh)) {
+    startNavigation();
+    const item = newEntry({ kind: "saved", tag, name: accounts.accounts.find(a => a.tag === tag)?.name,
+      loading: canLookup ? "正在查询最新战报…" : "正在读取本周已保存的战报…" });
+    setEntries(list => {
+      const prior = list.at(-1);
+      return prior?.kind === "saved" && prior.tag === tag
+        ? [...list.slice(0, -1), { ...item, parentId: prior.parentId, trigger: prior.trigger }]
+        : [...list, item];
+    });
+    try {
+      if (tag !== accounts.selectedTag || selectingAccount.current) {
+        const selection = window.cocApp.selectAccount(tag);
+        selectingAccount.current = selection;
         try {
-          setBusy("正在查询本周排位…");
-          payload = await window.cocApp.collect({ playerTag: tag, token: "" });
-          setCached(payload);
-        } catch (error) {
-          failure = error;
+          const result = await selection;
+          if (selectingAccount.current === selection) applyAccounts(result);
+        } finally {
+          if (selectingAccount.current === selection) selectingAccount.current = null;
         }
       }
-      if (revision !== navigation.current) return;
-      setEntries(list => {
-        const updated = list.map(frame => frame.kind === "saved" && frame.tag === tag ? { ...frame, payload } : frame);
-        return updated.at(-1)?.kind === "saved" && updated.at(-1).tag === tag ? updated : [...updated, { ...item, payload }];
-      });
-      if (failure) throw failure;
-    });
+      const { payload, notice } = await querySaved(tag, canLookup);
+      setEntries(list => list.map(frame => {
+        // Group-member drilldowns use the last issued capture for this owner, including on Back.
+        const priorCapture = frame.id < item.id && frame.kind === "saved" && frame.tag === tag && !frame.loading;
+        if (frame.id === item.id || (priorCapture && payload && !notice)) return { ...frame, payload, notice, loading: false };
+        return frame;
+      }));
+    } catch (error) {
+      setEntries(list => list.map(frame => frame.id === item.id
+        ? { ...frame, notice: errorMessage(error), loading: false } : frame));
+    }
   }
   function openSample() {
     const revision = startNavigation();
@@ -225,17 +223,17 @@ export default function App() {
     return run("正在保存村庄…", async () => {
       const result = await window.cocApp.saveAccount({ tag: normalizeTag(tag, "村庄标签"), name: name.trim(),
         clanTag: normalizeTag(clanTag, "部落标签", true), ...(short && { gameToken: short }), ...(clearGameToken && { clearGameToken: true }) });
-      await applyAccounts(result);
+      applyAccounts(result);
     }, "已保存村庄。", [short]);
   }
   function removeAccount(tag) {
-    return run("正在移除村庄…", async () => { await applyAccounts(await window.cocApp.removeAccount(tag)); }, "已移除村庄。");
+    return run("正在移除村庄…", async () => { applyAccounts(await window.cocApp.removeAccount(tag)); }, "已移除村庄。");
   }
   function saveDeveloperToken(input) {
     const token = input.trim();
     return run("正在保存开发者令牌…", async () => {
       if (token && !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw new Error("请输入从 Supercell 开发者后台获取的完整 JWT 令牌。");
-      await applyAccounts(await window.cocApp.saveDeveloperToken(token));
+      applyAccounts(await window.cocApp.saveDeveloperToken(token));
       setTokenRevision(revision => revision + 1);
     }, token ? "已保存开发者 API 令牌。" : "已清除开发者 API 令牌。", [token]);
   }
@@ -243,9 +241,7 @@ export default function App() {
   const search = <TemporaryPlayerSearch lookup={lookup} accounts={accounts} boardRows={page === "villages" ? undefined : boardRows} disabled={accountLoading || !!busy}
     onLookupPlayer={openPlayer} onSelectSaved={openSaved} onManageVillages={() => choosePage("villages")} />;
   const status = <Feedback busy={busy} feedback={feedback}/>;
-  const battles = cached?.raw?.battleViews;
-  const selectedStanding = battles?.personalOnly && battles.playerTag === accounts.selectedTag
-    ? { rank: battles.currentLegendRank, trophies: battles.currentLegendTrophies } : null;
+  const selectedStanding = globalStanding?.tag === accounts.selectedTag ? globalStanding : null;
   return <main className="page workspace">
     <header className="workspace-header">
       <h1>coc查询工具</h1>
@@ -259,9 +255,9 @@ export default function App() {
     {!top && status}
     <div className="workspace-content">
       {page === "history" && <LegendSampleHistory key={historyLaunch} syncIfEmpty={syncHistoryIfEmpty} onLookupPlayer={canLookup ? openPlayer : undefined}/>}
-      {page === "villages" && <AccountPanel accounts={accounts} busy={accountLoading || !!busy} hasReport={!!cached?.fetchedAt}
+      {page === "villages" && <AccountPanel accounts={accounts} busy={accountLoading || !!busy}
         onSelect={openSaved} onSaveAccount={saveAccount} onRemoveAccount={removeAccount} onSaveDeveloperToken={saveDeveloperToken}
-        history={lookup.history} onLookupPlayer={openPlayer} onQuery={() => openSaved(accounts.selectedTag, true)} onSample={openSample}/>}
+        history={lookup.history} onLookupPlayer={openPlayer} onSample={openSample}/>}
       {["global","regional"].map(scope => {
         const visible = page === scope || (scope === "global" && page === "overview");
         return <div key={scope + tokenRevision} hidden={!visible}>
@@ -277,12 +273,11 @@ export default function App() {
       {entry => entry.kind === "player" ? <TemporaryPlayer lookup={{ result: entry.result }} origin={entry.origin} source={entry.source}
         onLookupPlayer={canLookup ? openPlayer : undefined} onSnapshotPlayer={openPlayer}
         onOpenLegend={canLookup ? () => choosePage("global") : undefined}/> :
-        <VillageReport entry={entry} busy={!!busy} run={run} onManage={() => choosePage("villages")} onOpenLegend={() => choosePage("global")}
-          onRefresh={entry.kind === "saved" && canLookup ? () => openSaved(entry.tag, true) : undefined}
-          onLookupPlayer={openPlayer}
+        <VillageReport entry={entry} busy={!!busy} run={run} onManage={canLookup ? undefined : () => choosePage("villages")} onOpenLegend={() => choosePage("global")}
+          onLookupPlayer={canLookup ? openPlayer : undefined} onSnapshotPlayer={openPlayer}
           history={entry.kind === "saved" && entry.payload?.raw?.battleViews && <SavedPlayerHistory
             key={entry.payload.fetchedAt} raw={entry.payload.raw} fetchedAt={entry.payload.fetchedAt} personalHistory={entry.payload.personalHistory}
-            enabled={canLookup} onLookupPlayer={canLookup ? openPlayer : undefined} onOpenLegend={canLookup ? () => choosePage("global") : undefined} />}/>}
+            enabled={canLookup && !entry.notice} onLookupPlayer={canLookup ? openPlayer : undefined} onOpenLegend={canLookup ? () => choosePage("global") : undefined} />}/>}
     </ReportDialog>
   </main>;
 }

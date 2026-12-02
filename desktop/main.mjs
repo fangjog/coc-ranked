@@ -289,8 +289,10 @@ function createWindow(database, storageWarnings) {
   bind(window, "coc:save-defense-note", defenseNotes.save);
   bind(window, "coc:sample", () => displayReport(sampleReport()));
   bind(window, "coc:collect", async (input) => {
+    const revision = legendTokenRevision;
     const token = validateDeveloperToken(input?.token) || await savedDeveloperToken();
     const result = await collectData({ playerTag: input?.playerTag, token }, { snapshots: database.snapshots, playerHistory: database.playerHistory });
+    if (revision !== legendTokenRevision) throw new Error("开发者令牌已更新，请重新打开村庄战报。");
     let fetchedAt = new Date().toISOString();
     const playerTag = savedReportTag(input?.playerTag);
     let persisted = false;

@@ -121,7 +121,7 @@ function createReportStore(db) {
         try {
           raw.groupBattles = JSON.parse(gunzipSync(Buffer.from(raw.groupBattlesGzip, "base64")).toString("utf8"));
         } catch {
-          console.warn("组员记录缓存无法读取，可更新本周排位重新获取。");
+          console.warn("组员记录缓存无法读取，可重新打开村庄战报。");
         }
         delete raw.groupBattlesGzip;
       }

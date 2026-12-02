@@ -6,13 +6,14 @@ import GroupPlayer, { useGroupRecordNavigation } from "./GroupPlayer.jsx";
 import GroupReport from "./GroupReport.jsx";
 import PlayerStrategyStats from "./PlayerStrategyStats.jsx";
 import Standings from "./Standings.jsx";
+import { formatTime } from "./battle-time.mjs";
 import { themeColor } from "./theme.mjs";
 
 const labels = { meta: "小组流派", standings: "排位排名", records: "玩家记录", equipment: "装备筛选", attacks: "进攻", defenses: "防守", history: "个人历史" };
 
-export default function VillageReport({ entry, busy, run, onRefresh, onOpenLegend, onLookupPlayer, onManage,
+export default function VillageReport({ entry, busy, run, onOpenLegend, onLookupPlayer, onSnapshotPlayer = onLookupPlayer, onManage,
   profile, history, groupLoad, onMemberProfile, initialTab }) {
-  const { payload, name, tag } = entry;
+  const { payload, name, tag, loading, notice } = entry;
   const { raw, report, fetchedAt } = payload ?? {};
   const battles = raw?.battleViews;
   const personal = !!battles?.personalOnly;
@@ -25,10 +26,11 @@ export default function VillageReport({ entry, busy, run, onRefresh, onOpenLegen
   const tab = tabs.includes(selected) ? selected : tabs[0];
   const records = useGroupRecordNavigation(tab, setSelected);
   const sample = report?.source === "sample";
+  const statusText = loading === true ? "正在查询最新战报…" : loading || notice;
   const group = raw?.source === "api" && raw.groupTag && raw.seasonId != null && raw.week && fetchedAt
     ? { reportOwnerTag: tag, groupTag: raw.groupTag, seasonId: raw.seasonId, week: raw.week, fetchedAt } : null;
-  const openProfile = onMemberProfile ?? (group && onLookupPlayer ? (playerTag) => onLookupPlayer(playerTag, group) : undefined);
-  const lookupOpponent = (onRefresh || groupLoad || onMemberProfile) ? onLookupPlayer : undefined;
+  const openProfile = onMemberProfile ?? (group && onSnapshotPlayer ? (playerTag) => onSnapshotPlayer(playerTag, group) : undefined);
+  const lookupOpponent = sample ? undefined : onLookupPlayer;
 
   async function saveImage() {
     await document.fonts.ready;
@@ -62,16 +64,17 @@ export default function VillageReport({ entry, busy, run, onRefresh, onOpenLegen
   return <article className="village-report">
     {profile ?? <header className="village-heading"><div>
       <h2>{name || battles?.playerName || tag || "示例村庄"}</h2>
-      <div className="village-meta">{tag || battles?.playerTag}{sample ? " · 示例数据" : null}</div>
+      <div className="village-meta">{tag || battles?.playerTag}{sample ? " · 示例数据" : null}
+        {entry.kind === "saved" && report && !sample && !statusText && fetchedAt && <> · 查询于 <time dateTime={fetchedAt}>{formatTime(fetchedAt)}</time></>}</div>
     </div><div className="export-actions">
-      {!sample && onRefresh &&
-        <button type="button" disabled={busy} onClick={onRefresh}>更新本周排位</button>
-      }
       {report && run && <button type="button" disabled={busy} onClick={() => run("正在保存 Excel…", () => window.cocApp.downloadWorkbook(raw), "已保存 Excel。")}>导出 Excel</button>}
       {report && run && tab === "meta" && <button type="button" disabled={busy} onClick={() => run("正在生成图片…", saveImage, "已保存 PNG。")}>保存图片</button>}
     </div></header>}
-    {!report && !groupLoad ? <div className="empty-results empty-card"><div>暂无本周战报</div>
-      {!onRefresh && <button type="button" onClick={onManage}>管理村庄与令牌</button>}</div> : <>
+    {statusText && <p className="feedback" role="status">{statusText}</p>}
+    {!report && !groupLoad ? <>
+      {!statusText && <p className="empty-results empty-card">暂无本周战报</p>}
+      {!loading && onManage && <button type="button" onClick={onManage}>管理村庄与令牌</button>}
+    </> : <>
       {tabs.length > 1 && <div className="tabs village-tabs" role="tablist" aria-label="村庄战报">
         {tabs.map((key) => <button key={key} id={id + key} type="button" role="tab" aria-selected={tab === key}
           aria-controls={id + "panel"} tabIndex={tab === key ? 0 : -1} onKeyDown={keyboard} onClick={() => switchTab(key)}>
