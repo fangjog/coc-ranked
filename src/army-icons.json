@@ -1,5 +1,6 @@
 {
   "source": "https://github.com/ClashKingInc/ClashKingAssets/tree/996a639ec887560bead815f76bc3942d1c931930/assets",
+  "spellHousingSource": "https://github.com/ClashKingInc/clashy.go/blob/v0.1.21/static/static_data.json",
   "policy": "https://supercell.com/en/fan-content-policy/",
   "entries": {
     "equipment:0": {
@@ -283,86 +284,128 @@
       "file": "siegeMachines-92.webp"
     },
     "spells:0": {
+      "englishName": "Lightning Spell",
+      "housingSpace": 1,
       "name": "雷电法术",
       "file": "spells-0.webp"
     },
     "spells:1": {
+      "englishName": "Healing Spell",
+      "housingSpace": 2,
       "name": "疗伤法术",
       "file": "spells-1.webp"
     },
     "spells:10": {
+      "englishName": "Earthquake Spell",
+      "housingSpace": 1,
       "name": "地震法术",
       "file": "spells-10.webp"
     },
     "spells:109": {
+      "englishName": "Ice Block Spell",
+      "housingSpace": 1,
       "name": "冰障法术",
       "file": "spells-109.webp"
     },
     "spells:11": {
+      "englishName": "Haste Spell",
+      "housingSpace": 1,
       "name": "急速法术",
       "file": "spells-11.webp"
     },
     "spells:120": {
+      "englishName": "Totem Spell",
+      "housingSpace": 1,
       "name": "图腾法术",
       "file": "spells-120.webp"
     },
     "spells:123": {
+      "englishName": "Angry Spell",
+      "housingSpace": 1,
       "name": "愤怒法术",
       "file": "spells-123.webp"
     },
     "spells:153": {
+      "englishName": "Heroic Spell",
+      "housingSpace": 2,
       "name": "英勇法术",
       "file": "spells-153.webp"
     },
     "spells:16": {
+      "englishName": "Clone Spell",
+      "housingSpace": 3,
       "name": "镜像法术",
       "file": "spells-16.webp"
     },
     "spells:17": {
+      "englishName": "Skeleton Spell",
+      "housingSpace": 1,
       "name": "骷髅法术",
       "file": "spells-17.webp"
     },
     "spells:2": {
+      "englishName": "Rage Spell",
+      "housingSpace": 2,
       "name": "狂暴法术",
       "file": "spells-2.webp"
     },
     "spells:28": {
+      "englishName": "Bat Spell",
+      "housingSpace": 1,
       "name": "蝙蝠法术",
       "file": "spells-28.webp"
     },
     "spells:3": {
+      "englishName": "Jump Spell",
+      "housingSpace": 2,
       "name": "弹跳法术",
       "file": "spells-3.webp"
     },
     "spells:35": {
+      "englishName": "Invisibility Spell",
+      "housingSpace": 1,
       "name": "隐形法术",
       "file": "spells-35.webp"
     },
     "spells:5": {
+      "englishName": "Freeze Spell",
+      "housingSpace": 1,
       "name": "冰冻法术",
       "file": "spells-5.webp"
     },
     "spells:53": {
+      "englishName": "Recall Spell",
+      "housingSpace": 2,
       "name": "回溯法术",
       "file": "spells-53.webp"
     },
     "spells:6": {
+      "englishName": "Santa's Surprise",
+      "housingSpace": 2,
       "name": "圣诞奇袭",
       "file": "spells-6.webp"
     },
     "spells:70": {
+      "englishName": "Overgrowth Spell",
+      "housingSpace": 2,
       "name": "疯狂蔓生法术",
       "file": "spells-70.webp"
     },
     "spells:73": {
+      "englishName": "Bag of Frostmites",
+      "housingSpace": 1,
       "name": "袋装小冰怪",
       "file": "spells-73.webp"
     },
     "spells:9": {
+      "englishName": "Poison Spell",
+      "housingSpace": 1,
       "name": "伤害药水法术",
       "file": "spells-9.webp"
     },
     "spells:98": {
+      "englishName": "Revive Spell",
+      "housingSpace": 2,
       "name": "复苏法术",
       "file": "spells-98.webp"
     },

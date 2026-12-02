@@ -153,6 +153,18 @@ function fullDayTrophies(rows, min, max) {
   return total;
 }
 
+export function recordedCastleSpells(army) {
+  for (const spells of [army?.clanCastleSpells, army?.reinforcementSpells]) {
+    if (Array.isArray(spells)) {
+      if (spells.length) return spells;
+    } else if (spells && typeof spells === "object") {
+      const units = Object.entries(spells).filter(([, count]) => Number.isSafeInteger(count) && count > 0)
+        .map(([name, count]) => ({ name, count }));
+      if (units.length) return units;
+    }
+  }
+}
+
 // Keep one observed lineup per player/style compact enough for the leaderboard workbook.
 // Stable unit order makes deployments of the same army from different players compare equally.
 function lineupSample(army) {
@@ -164,7 +176,7 @@ function lineupSample(army) {
   const camps = {
     troops: army.troops, spells: army.spells, siegeMachines: army.siegeMachines,
     clanCastleTroops: army.clanCastleTroops ?? army.reinforcements,
-    clanCastleSpells: army.clanCastleSpells ?? army.reinforcementSpells, clanCastleSiegeMachines: army.clanCastleSiegeMachines,
+    clanCastleSpells: recordedCastleSpells(army), clanCastleSiegeMachines: army.clanCastleSiegeMachines,
   };
   for (const [section, contents] of Object.entries(camps)) {
     const units = canonicalUnits(contents);
@@ -475,7 +487,7 @@ export function armySets(attacks = []) {
       spells: canonicalUnits(army.spells),
       siegeMachines: canonicalUnits(army.siegeMachines),
       clanCastleTroops: canonicalUnits(army.clanCastleTroops ?? army.reinforcements),
-      clanCastleSpells: canonicalUnits(army.clanCastleSpells ?? army.reinforcementSpells),
+      clanCastleSpells: canonicalUnits(recordedCastleSpells(army)),
       clanCastleSiegeMachines: canonicalUnits(army.clanCastleSiegeMachines),
     };
     const key = JSON.stringify(Object.values(units).map((items) => items.map(({ id, name, count }) => [id ?? name, count])));

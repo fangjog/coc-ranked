@@ -258,3 +258,15 @@ test("a cached report reclassifies saved personal battles with the current rules
   const cached = cachedReport(saved, new Date("2026-11-25T00:00:00Z"));
   assert.equal(cached.raw.battleViews.attacks[0].strategy, "天女蓝胖");
 });
+
+test("a cached report restores missing castle spells only from the share code for the same battle", () => {
+  const partial = { troops: [{ id: 147, name: "Super Yeti", count: 6 }], clanCastleSpells: [] };
+  const oldRows = [
+    battle("s1", { army: partial, armyShareCode: "u6x147s2x5d2x2" }),
+    battle("s2", { army: partial, armyShareCode: "u6x147s2x5" }),
+  ];
+  const raw = sampleReport().raw;
+  const saved = { raw: { ...raw, battleViews: { ...raw.battleViews, attacks: oldRows, defenses: [] } }, fetchedAt: "2026-11-24T00:00:00Z" };
+  const rows = cachedReport(saved, new Date("2026-11-25T00:00:00Z")).raw.battleViews.attacks;
+  assert.deepEqual(rows.map(row => row.army.clanCastleSpells.map(s => [s.id,s.count])), [[[2,2]], []]);
+});

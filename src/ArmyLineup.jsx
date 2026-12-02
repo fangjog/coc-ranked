@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { recordedCastleSpells } from "../insights.mjs";
 import catalog from "./army-icons.json";
 import "./army-lineup.css";
 
@@ -7,12 +8,13 @@ const groups = [
   { key: "spells", type: "spells", label: "法术" },
   { key: "siegeMachines", type: "siegeMachines", label: "攻城机器" },
   { key: "clanCastleTroops", alternate: "reinforcements", type: "troops", label: "部落城堡", kind: "援军" },
-  { key: "clanCastleSpells", alternate: "reinforcementSpells", type: "spells", label: "部落城堡", kind: "法术" },
   { key: "clanCastleSiegeMachines", type: "siegeMachines", label: "部落城堡", kind: "攻城机器" },
+  { key: "clanCastleSpells", type: "spells", label: "援军法术" },
   { key: "pets", type: "pets", label: "战宠" },
 ];
 
 function armyUnits(army, key, alternate) {
+  if (key === "clanCastleSpells") return recordedCastleSpells(army)?.filter(Boolean) ?? [];
   const primary = army?.[key];
   const units = Array.isArray(primary) && primary.length ? primary : army?.[alternate];
   return Array.isArray(units) ? units.filter(Boolean) : [];
@@ -23,8 +25,19 @@ export function hasLineup(army) {
     || groups.some(({ key, alternate }) => armyUnits(army, key, alternate).length > 0);
 }
 
+// Older imported lineups store spell names without the game object ID.
+const spellsByName = new Map(Object.entries(catalog.entries)
+  .filter(([key]) => key.startsWith("spells:"))
+  .flatMap(([, spell]) => [spell.name, spell.englishName].filter(Boolean).map(name => [name.toLowerCase(), spell])));
+
+function catalogUnit(unit, type) {
+  if (unit.id != null) return catalog.entries[`${type}:${unit.id}`];
+  if (type === "spells") return spellsByName.get(String(unit.name || "").trim().toLowerCase())
+    ?? spellsByName.get(String(unit.displayName || "").trim().toLowerCase());
+}
+
 function unitName(unit, type) {
-  return unit.displayName || catalog.entries[`${type}:${unit.id}`]?.name || unit.name || "未知单位";
+  return unit.displayName || catalogUnit(unit, type)?.name || unit.name || "未知单位";
 }
 
 function unitKey(unit) {
@@ -39,7 +52,7 @@ function monogram(name) {
 }
 
 function unitIcon(unit, type) {
-  const localFile = catalog.entries[`${type}:${unit.id}`]?.file;
+  const localFile = catalogUnit(unit, type)?.file;
   if (typeof localFile === "string" && /^[A-Za-z0-9_-]+\.(?:webp|png|jpg)$/i.test(localFile)) return `./army-icons/${localFile}`;
   const path = typeof unit.icon === "string" ? unit.icon.replace(/^\.\//, "") : "";
   if (path.includes("..") || !/^army-icons\/[A-Za-z0-9/_-]+\.(?:webp|png|jpg)$/i.test(path)) return "";
@@ -74,10 +87,10 @@ function lineupSections(army) {
   const sections = [];
   for (const { key, alternate, type, label, kind } of groups) {
     const units = armyUnits(army, key, alternate);
-    if (!units.length) continue;
+    if (!units.length && key !== "clanCastleSpells") continue;
     const entries = units.map(unit => ({ unit, type, kind }));
     if (sections.at(-1)?.label === label) sections.at(-1).entries.push(...entries);
-    else sections.push({ label, entries });
+    else sections.push({ key, label, entries });
   }
   const equipped = new Set();
   for (const hero of armyUnits(army, "heroes")) {
@@ -101,6 +114,17 @@ function DetailUnits({ section }) {
       <span className="lineup-detail-name">{unitName(unit, type)}</span>
     </li>)}
   </ul>;
+}
+
+function recordedSpellSpace(entries) {
+  if (!entries.length) return null;
+  let space = 0;
+  for (const { unit } of entries) {
+    const size = unit.housingSpace ?? catalogUnit(unit, "spells")?.housingSpace;
+    if (!Number.isSafeInteger(size) || size <= 0 || !Number.isSafeInteger(unit.count) || unit.count <= 0) return null;
+    space += size * unit.count;
+  }
+  return space;
 }
 
 function LineupDetail({ sections, label, onDismiss, trigger }) {
@@ -137,9 +161,13 @@ function LineupDetail({ sections, label, onDismiss, trigger }) {
       <button type="button" aria-label="关闭阵容详情" onClick={onDismiss}>关闭</button>
     </header>
     <div className="lineup-detail-body">
-      {sections.filter(section => !section.hero).map(section => <section key={section.label} className="lineup-detail-section">
-        <h4>{section.label}</h4><DetailUnits section={section} />
-      </section>)}
+      {sections.filter(section => !section.hero).map(section => {
+        const space = section.key === "clanCastleSpells" ? recordedSpellSpace(section.entries) : null;
+        return <section key={section.label} className="lineup-detail-section">
+          <h4>{section.label}{space !== null && <small>已记录 {space} 格</small>}</h4>
+          {section.entries.length ? <DetailUnits section={section} /> : <p className="lineup-missing-spells">战报未记录</p>}
+        </section>;
+      })}
       {teams.length > 0 && <section className="lineup-detail-section lineup-detail-heroes">
         <h4>英雄配装</h4>
         <div className="lineup-detail-teams">{teams.map((team, index) => <DetailUnits key={index} section={team} />)}</div>
@@ -156,13 +184,14 @@ export default function ArmyLineup({ army, label = "阵容", showAttribution = f
   const [expanded, setExpanded] = useState(false);
   const trigger = useRef(null);
   const sections = lineupSections(army);
-  if (!sections.length) return null;
+  const recorded = sections.filter(section => section.entries.length > 0);
+  if (!recorded.length) return null;
 
   return (
     <div className="lineup-block">
       <button type="button" ref={trigger} className="lineup-strip" aria-haspopup="dialog"
         aria-label={`放大查看${label}`} title={`放大查看${label}`} onClick={() => setExpanded(true)}>
-        {sections.map(({ label: section, entries }, groupIndex) =>
+        {recorded.map(({ label: section, entries }, groupIndex) =>
           <span key={groupIndex} className="lineup-group">
             {entries.map(({ unit, type, kind }, index) =>
               <UnitTile key={index} unit={unit} type={type} category={kind ? `${section} · ${kind}` : section} />)}

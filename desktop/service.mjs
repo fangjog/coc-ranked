@@ -1,6 +1,6 @@
 import { isIPv4 } from "node:net";
 import { classifyBattleArmy, getReport, sampleData } from "../analytics.mjs";
-import { buildGroupedPlayerReport, createLegendBattleLogCollector, decodeArmyShareCode, fetchRankedReport, fetchTemporaryGroupDetails, fetchTemporaryPlayer, mergePlayerHistory, playerHistoryWithWeeklyBoards, weeklyPlayerBattleViews } from "../collector.mjs";
+import { armyWithRecordedCastleSpells, buildGroupedPlayerReport, createLegendBattleLogCollector, decodeArmyShareCode, fetchRankedReport, fetchTemporaryGroupDetails, fetchTemporaryPlayer, mergePlayerHistory, playerHistoryWithWeeklyBoards, weeklyPlayerBattleViews } from "../collector.mjs";
 import { legendPlayerMetrics } from "../insights.mjs";
 
 const hour = 3_600_000;
@@ -35,7 +35,8 @@ export function rankedWeek(now = new Date()) {
 
 function withStrategies(records) {
   return records.map(battle => {
-    const army = battle.army?.troops?.length ? battle.army : decodeArmyShareCode(battle.armyShareCode) ?? battle.army ?? null;
+    const army = battle.army?.troops?.length ? armyWithRecordedCastleSpells(battle.army, battle.armyShareCode)
+      : decodeArmyShareCode(battle.armyShareCode) ?? battle.army ?? null;
     const strategy = classifyBattleArmy(army) ?? battle.strategy ?? "";
     return { ...battle, army, strategy };
   });

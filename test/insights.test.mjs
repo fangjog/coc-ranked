@@ -274,6 +274,28 @@ test("overview lineups come from the latest scored Legend attacks for that style
   assert.equal(board.find(s => s.strategy === "另一流派").lineups[0].army.troops[0].id, 7);
 });
 
+test("overview samples, equipment groups and imported reports retain recorded castle spells independently of camp spells", () => {
+  const now = new Date("2026-12-02T06:00:00Z");
+  const code = "u6x147s2x5i1x147d2x2";
+  const full = decodeArmyShareCode(code);
+  const missing = decodeArmyShareCode("u6x147s2x5i1x147");
+  const legacy = { ...missing, reinforcementSpells: full.clanCastleSpells };
+  const hit = { army: legacy, strategy: "超级大雪怪", battleType: "LEGEND", timestamp: now.toISOString(), stars: 2 };
+  const [style] = legendPlayerMetrics({ attacks: [hit] }, now).strategies;
+  assert.deepEqual(JSON.parse(style.sampleArmy).clanCastleSpells.map(s => [s.id,s.count]), [[2,2]]);
+  const sets = armySets([{ army: full }, hit, { army: missing }]);
+  assert.equal(sets.length, 2);
+  assert.equal(sets.find(set => set.army.clanCastleSpells.length).count, 2);
+  const report = getReport({ source: "api", attacks: [
+    { armyShareCode: code, army: missing }, { army: legacy }, { army: missing },
+    { army: { ...missing, reinforcementSpells: { "Revive Spell": 2 } } },
+  ] });
+  assert.deepEqual(report.attacks.map(row => row.army.clanCastleSpells), [
+    [{ name: "Rage Spell", count: 2 }], [{ name: "Rage Spell", count: 2 }], [], [{ name: "Revive Spell", count: 2 }],
+  ]);
+  assert.deepEqual(report.attacks[0].army.spells, [{ name: "Freeze Spell", count: 2 }]);
+});
+
 test("overview samples deduplicate shuffled deployments, keep distinct equipment and use the best three official ranks", () => {
   const now = new Date("2026-11-27T18:00:00Z");
   const codes = ["u3x8-4x5h2e4_34", "u4x5-3x8h2e34_4", "u3x8-4x5h2e22_34", "u2x8-4x5", "u1x8"];

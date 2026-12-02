@@ -1,4 +1,5 @@
-import { decodeArmyShareCode, lookupArmyTroop } from './collector.mjs';
+import { armyWithRecordedCastleSpells, decodeArmyShareCode, lookupArmyTroop } from './collector.mjs';
+import { recordedCastleSpells } from './insights.mjs';
 
 const CATEGORIES = [
   { name: '蓝胖', color: '#3987e5' },
@@ -156,8 +157,10 @@ function parseShareCode(code) {
 
 function normalizeArmy(attack, code) {
   const supplied = attack.army ?? attack.lineup;
-  const army = supplied && typeof supplied === 'object' ? supplied : parseShareCode(code);
-  const payloadTroops = Array.isArray(army) ? army : army?.troops ?? army?.units;
+  const structured = Array.isArray(supplied) ? { troops: supplied } : supplied;
+  const army = structured && typeof structured === 'object'
+    ? armyWithRecordedCastleSpells(structured, code) : parseShareCode(code);
+  const payloadTroops = army?.troops ?? army?.units;
   const rawHeroes = army?.heroes ?? attack.heroes;
   const equipment = normalizeUnits(army?.equipment ?? army?.heroEquipment ?? attack.equipment ?? attack.heroEquipment);
   const equipmentByHero = new Map();
@@ -175,6 +178,7 @@ function normalizeArmy(attack, code) {
   return {
     troops: normalizeUnits(payloadTroops ?? attack.troops ?? attack.units, true),
     spells: normalizeUnits(army?.spells ?? attack.spells),
+    clanCastleSpells: normalizeUnits(recordedCastleSpells(army) ?? recordedCastleSpells(attack)),
     heroes,
     equipment: normalizeUnits([...equipment, ...heroes.flatMap(hero => hero.equipment)]),
     siegeMachines: normalizeUnits(army?.siegeMachines ?? attack.siegeMachines),

@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { previousLegendDayStart } from './insights.mjs';
+import { previousLegendDayStart, recordedCastleSpells } from './insights.mjs';
 
 const apiRoot = 'https://api.clashofclans.com/v1';
 const day = 86_400_000;
@@ -215,6 +215,13 @@ export function decodeArmyShareCode(value) {
   }
   const army = { troops, siegeMachines, spells, heroes, clanCastleTroops, clanCastleSpells, clanCastleSiegeMachines };
   return Object.values(army).some((units) => units.length) ? army : null;
+}
+
+// Older battle snapshots can carry a partial decoded army alongside the original share code.
+export function armyWithRecordedCastleSpells(army, code) {
+  if (recordedCastleSpells(army)?.length || !code) return army;
+  const spells = decodeArmyShareCode(code)?.clanCastleSpells;
+  return spells?.length ? { ...army, clanCastleSpells: spells } : army;
 }
 
 function clientError(status, message) {
