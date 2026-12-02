@@ -181,7 +181,7 @@ function BandRoster({ data, query, update, pending, revision, onLookupPlayer }) 
   </section>;
 }
 
-export default function LegendBandOverview({ date, files, period, dateFilter, revision, onLookupPlayer }) {
+export default function LegendBandOverview({ date, files, period, dateFilter, revision, onLookupPlayer, onEmptyDay }) {
   const [lower, setLower] = useState("");
   const [upper, setUpper] = useState("");
   const [error, setError] = useState("");
@@ -193,6 +193,10 @@ export default function LegendBandOverview({ date, files, period, dateFilter, re
   const sameCohort = response && response.query.date === date && response.query.from === query.from && response.query.to === query.to && response.query.direction === query.direction &&
     response.query.minTrophies === query.minTrophies && response.query.maxTrophies === query.maxTrophies;
   const data = sameCohort ? response.data : null;
+  useEffect(() => {
+    if (!pending && query.historyPeriod && query.from === query.to && !query.strategy && !query.onlyPerfectDay && data?.hasRecordedBattles === false)
+      onEmptyDay?.(query.from);
+  }, [pending, query, data, onEmptyDay]);
   const defense = query.direction === "defense";
   function update(patch) { setSettings(current => ({ ...current, ...patch })); }
   function applyRange(event) {

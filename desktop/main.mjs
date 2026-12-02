@@ -18,6 +18,7 @@ import { createLegendMetricsService } from "./legend-metrics.mjs";
 import { createLegendSnapshots } from "./legend-snapshots.mjs";
 import { createLegendHistoryReader } from "./legend-history-reader.mjs";
 import { downloadLegendHistory } from "../legend-sample-github.mjs";
+import { getLegendCollectionStatus } from "../legend-sample-collection.mjs";
 import { createLaunchIntent, previewDirectories } from "./preview-launch.mjs";
 import { readWorkbook, writeWorkbook } from "./legend-workbook-io.mjs";
 import { importLegacyJson } from "./legacy-import.mjs";
@@ -137,7 +138,16 @@ function createWindow(database, storageWarnings) {
     } catch (error) { if (error.code !== "ENOENT") throw error; }
     return { page: "overview" };
   });
-  bind(window, "coc:legend-sample-dates", () => history.read("dates"));
+  bind(window, "coc:legend-sample-dates", includeBattleDates => history.read("dates", { includeBattleDates: includeBattleDates === true }));
+  bind(window, "coc:legend-collection-status", () => getLegendCollectionStatus(historyDirectory));
+  bind(window, "coc:legend-collection-start", async () => {
+    const status = await getLegendCollectionStatus(historyDirectory);
+    if (status.state === "running" || status.state === "complete") return status;
+    let token;
+    try { token = accountStore.getDeveloperToken(); }
+    catch (error) { return history.read("startCollection", { credentialError: error.message }); }
+    return history.read("startCollection", { token });
+  });
   bind(window, "coc:legend-sample-players", input => history.read("players", input));
   bind(window, "coc:legend-band-overview", input => history.read("band", input));
   bind(window, "coc:legend-rank-band", () => history.read("rankBand"));

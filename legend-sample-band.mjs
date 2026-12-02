@@ -20,7 +20,7 @@ function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, dire
       ...(historyPeriod && { attackTrophies:null, perfectDay:false }) });
     metrics.set(p.tag,{strategies:[]});
   }
-  let battles=0, identified=0, identifiedScored=0, scored=0, threeStars=0;
+  let battles=0, identified=0, identifiedScored=0, scored=0, threeStars=0, hasRecordedBattles=false;
   db.exec('BEGIN');
   try {
     db.exec('DELETE FROM selectedTags');
@@ -32,6 +32,7 @@ function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, dire
         ${historyPeriod ? 'JOIN historyMembers h ON h.tag=s.tag AND h.day=s.day' : ''}
         WHERE s.day BETWEEN ? AND ? GROUP BY s.direction,s.tag,s.strategy`);
       for (const r of stats.iterate(from,to)) {
+        hasRecordedBattles = true;
         const player = selected.get(r.tag);
         if (r.direction === 'attack') {
           player.attacks += r.n;
@@ -102,7 +103,7 @@ function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, dire
         if (complete.size === charts.size) break;
       }
     }
-    return {all,selected,metrics,strategies,battles,identified,identifiedScored,scored,threeStars};
+    return {all,selected,metrics,strategies,battles,identified,identifiedScored,scored,threeStars,hasRecordedBattles};
   } finally { db.exec('ROLLBACK'); }
 }
 

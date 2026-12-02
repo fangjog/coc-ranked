@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LegendBandOverview from "./LegendBandOverview.jsx";
+import { CollectionProgress, useLegendCollection } from "./LegendCollection.jsx";
+import ArchiveDatePicker from "./ArchiveDatePicker.jsx";
 import "./legend-sample-history.css";
 
 export function battlePeriod({ mode, anchor, from, to }) {
@@ -20,18 +22,30 @@ export function overviewSnapshot(files) {
   return files.find(f => f.settledComplete && f.settledBattleDate) ?? files[0];
 }
 
-export function latestBattleDay(files) {
-  const snapshot = overviewSnapshot(files);
-  return snapshot?.settledComplete
-    ? snapshot.settledBattleDate
-    : files.map(f => f.latestBattleDate).filter(Boolean).sort().at(-1) || files[0]?.date;
+export function availableBattleDays(files) {
+  return [...new Set(files.flatMap(file => file.battleDates ?? []))].sort();
 }
 
-function HistoryOverview({ defaultDay, revision, onLookupPlayer }) {
+export function latestBattleDay(files, days = availableBattleDays(files)) {
+  return files.find(file => file.settledComplete && days.includes(file.settledBattleDate))?.settledBattleDate ?? days.at(-1);
+}
+
+function HistoryOverview({ files, revision, onLookupPlayer }) {
+  // A late defender observation can move to the next league day when a second archive identifies the attack.
+  const [empty, setEmpty] = useState(null);
+  const days = useMemo(() => availableBattleDays(files).filter(day => empty?.revision !== revision || !empty.days.includes(day)), [files, empty, revision]);
+  const onEmptyDay = useCallback(day => {
+    setEmpty(previous => ({ revision, days: [...(previous?.revision === revision ? previous.days : []), day] }));
+  }, [revision]);
+  const defaultDay = latestBattleDay(files, days);
+  const defaultDates = useMemo(() => ({ mode: "day", anchor: defaultDay, from: defaultDay, to: defaultDay }), [defaultDay]);
   const [editedDates, setEditedDates] = useState(null);
   const [appliedDates, setAppliedDates] = useState(null);
-  const draft = editedDates ?? { mode: "day", anchor: defaultDay, from: defaultDay, to: defaultDay };
-  const period = useMemo(() => appliedDates ?? { from: defaultDay, to: defaultDay }, [appliedDates, defaultDay]);
+  const isAvailable = dates => dates && (dates.mode === "range"
+    ? days.includes(dates.from) && days.includes(dates.to) : days.includes(dates.anchor));
+  const draft = isAvailable(editedDates) ? editedDates : defaultDates;
+  const selected = isAvailable(appliedDates) ? appliedDates : defaultDates;
+  const period = useMemo(() => defaultDay ? battlePeriod(selected) : null, [selected, defaultDay]);
   const [error, setError] = useState("");
   function edit(patch) {
     setEditedDates({ ...draft, ...patch });
@@ -40,7 +54,9 @@ function HistoryOverview({ defaultDay, revision, onLookupPlayer }) {
   function apply(event) {
     event.preventDefault();
     try {
-      setAppliedDates(battlePeriod(draft));
+      if (!isAvailable(draft)) throw new Error("所选日期没有归档战报。");
+      battlePeriod(draft);
+      setAppliedDates(draft);
       setError("");
     } catch (e) { setError(e.message); }
   }
@@ -49,15 +65,16 @@ function HistoryOverview({ defaultDay, revision, onLookupPlayer }) {
       <option value="day">单日</option><option value="week">整周</option><option value="range">日期范围</option>
     </select>
     {draft.mode === "range" ? <>
-      <label>开始日期<input type="date" required max={draft.to || undefined} value={draft.from} onChange={e => edit({ from: e.target.value })}/></label>
-      <label>结束日期<input type="date" required min={draft.from || undefined} value={draft.to} onChange={e => edit({ to: e.target.value })}/></label>
-    </> : <label>{draft.mode === "week" ? "周内日期" : "联赛日"}<input type="date" required value={draft.anchor}
-      onChange={e => edit({ anchor: e.target.value, from: e.target.value, to: e.target.value })}/></label>}
-    <button type="submit">查询</button>
+      <ArchiveDatePicker label="开始日期" value={draft.from} days={days} max={draft.to} onChange={from => edit({ from })}/>
+      <ArchiveDatePicker label="结束日期" value={draft.to} days={days} min={draft.from} onChange={to => edit({ to })}/>
+    </> : <ArchiveDatePicker label={draft.mode === "week" ? "周内日期" : "联赛日"} value={draft.anchor} days={days}
+      onChange={anchor => edit({ anchor, from: anchor, to: anchor })}/>}
+    <button type="submit" disabled={!period}>查询</button>
     {error && <span role="alert" className="feedback error">{error}</span>}
   </form>;
+  if (!period) return <>{dateFilter}<p className="empty-card">暂无已归档的攻防战报。</p></>;
   return <LegendBandOverview key={period.from + "/" + period.to} period={period} dateFilter={dateFilter}
-    revision={revision} onLookupPlayer={onLookupPlayer}/>;
+    revision={revision} onLookupPlayer={onLookupPlayer} onEmptyDay={onEmptyDay}/>;
 }
 
 export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
@@ -67,28 +84,32 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [visitedHistory, setVisitedHistory] = useState(false);
   const triedAutoSync = useRef(false);
+  const refreshCatalog = useCallback(() => setRevision(x => x + 1), []);
+  const collection = useLegendCollection(refreshCatalog);
+  const collecting = collection.starting || collection.running;
+  const complete = collection.status?.state === "complete";
   useEffect(() => {
     let active = true;
-    window.cocApp.listLegendSamples().then(files => {
+    window.cocApp.listLegendSamples(visitedHistory).then(files => {
       if (active) setCatalog({ revision, files });
     }).catch(e => {
       if (active) setCatalog({ revision, error: e.message || "读取归档目录失败。" });
     });
     return () => { active = false; };
-  }, [revision]);
+  }, [revision, visitedHistory]);
   const busy = catalog?.revision !== revision;
   const latest = overviewSnapshot(catalog?.files ?? []);
   useEffect(() => {
-    if (!syncIfEmpty || catalog?.files?.length !== 0 || triedAutoSync.current) return;
+    if (!syncIfEmpty || collecting || catalog?.files?.length !== 0 || triedAutoSync.current) return;
     triedAutoSync.current = true;
     void synchronize(true);
-  }, [syncIfEmpty, catalog]);
+  }, [syncIfEmpty, collecting, catalog]);
   async function synchronize(latestOnly) {
     setSync({ busy: true });
     try {
       const { downloaded } = await window.cocApp.syncLegendSamples(latestOnly);
       setSync({ message: downloaded ? "已下载 " + downloaded + " 份归档。" : "本地归档已是最新。" });
-      setRevision(x => x + 1);
+      refreshCatalog();
     } catch (e) { setSync({ error: e.message || "从 GitHub 同步归档失败。" }); }
   }
   return <section className="legend-history" aria-label={historyOpen ? "历史查询" : "万人杯段总览"}>
@@ -98,17 +119,21 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
         {latest && <button type="button" onClick={() => { setVisitedHistory(true); setHistoryOpen(!historyOpen); }}>
           {historyOpen ? "返回杯段总览" : "历史查询"}
         </button>}
-        <button type="button" disabled={busy || sync?.busy} onClick={() => setRevision(x => x + 1)}>刷新本地</button>
-        <button type="button" disabled={busy || sync?.busy} onClick={() => synchronize(false)}>{sync?.busy ? "同步中…" : "同步归档"}</button>
+        <button type="button" disabled={busy || sync?.busy} onClick={refreshCatalog}>刷新本地</button>
+        <button type="button" disabled={busy || sync?.busy || collecting} onClick={() => synchronize(false)}>{sync?.busy ? "同步中…" : "同步归档"}</button>
+        <button type="button" className={complete ? undefined : "primary"} disabled={collecting || complete || sync?.busy}
+          onClick={collection.start}>{collecting ? "采集中…" : complete ? "已采集" : collection.retry ? "重新采集" : "开始采集"}</button>
       </div>
     </header>
+    <CollectionProgress {...collection}/>
     {sync?.message && <p className="feedback" role="status">{sync.message}</p>}
     {sync?.error && <p className="feedback error" role="alert">{sync.error}</p>}
     {busy && <p role="status">正在读取归档目录…</p>}
     {!busy && catalog?.error && <p className="feedback error" role="alert">{catalog.error}</p>}
     {!busy && catalog?.files?.length === 0 && <div className="empty-card"><p>本机暂无传奇 I 采集归档。</p></div>}
     {latest && <div hidden={historyOpen}><LegendBandOverview date={latest.date} files={catalog.files} revision={catalog.revision} onLookupPlayer={onLookupPlayer}/></div>}
-    {latest && visitedHistory && <div hidden={!historyOpen}><HistoryOverview defaultDay={latestBattleDay(catalog.files)}
-      revision={catalog.revision} onLookupPlayer={onLookupPlayer}/></div>}
+    {latest && visitedHistory && <div hidden={!historyOpen}>{catalog.files.some(file => !Array.isArray(file.battleDates))
+      ? <p role="status">正在读取战报日期…</p> : <HistoryOverview files={catalog.files}
+      revision={catalog.revision} onLookupPlayer={onLookupPlayer}/>}</div>}
   </section>;
 }

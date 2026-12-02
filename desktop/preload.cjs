@@ -13,7 +13,9 @@ contextBridge.exposeInMainWorld("cocApp", {
   fetchLegendLeaderboard: (input) => invoke("coc:legend-leaderboard", input),
   fetchLegendPlayerMetrics: (input) => invoke("coc:legend-player-metrics", input),
   fetchLegendLocations: () => invoke("coc:legend-locations"),
-  listLegendSamples: () => invoke("coc:legend-sample-dates"),
+  listLegendSamples: (includeBattleDates = false) => invoke("coc:legend-sample-dates", includeBattleDates),
+  startLegendCollection: () => invoke("coc:legend-collection-start"),
+  getLegendCollectionStatus: () => invoke("coc:legend-collection-status"),
   legendStartView: () => invoke("coc:legend-start-view"),
   onOpenLegendHistory: callback => {
     const listener = () => callback();

@@ -176,22 +176,34 @@ async function readPackage(path, onRow, kind = firstRow) {
   }
 }
 
-async function metadata(directory, name) {
+async function metadata(directory, name, needBattleDates = true) {
   const path = join(directory, name);
   const file = await stat(path);
   const fingerprint = [file.size, file.mtimeMs, file.ino].join('/');
   const cached = headerCache.get(path);
-  if (cached?.fingerprint === fingerprint) return cached.summary;
   const baseline = name.endsWith('.baseline.ndjson.gz');
+  if (cached?.fingerprint === fingerprint && (baseline || !needBattleDates || cached.summary.battleDates)) return cached.summary;
   const header = await readPackage(path, null, baseline ? 'legend-baseline' : firstRow);
   const { kind, version, locations, playerFields: ignoredPlayers, battleFields: ignoredBattles, ...summary } = header;
   if (name !== summary.date + (baseline ? '.baseline.ndjson.gz' : '.ndjson.gz')) throw new Error('快照文件名与文件日期不一致。');
+  if (!baseline && needBattleDates && !Array.isArray(summary.battleDates)) {
+    const first = summary.earliestBattleDate, last = summary.latestBattleDate;
+    if (summary.battles === 0) summary.battleDates = [];
+    else if (first && first === last) summary.battleDates = [first];
+    else if (first && last && Date.parse(last) - Date.parse(first) === dayMs) summary.battleDates = [first, last];
+  }
   Object.assign(summary, { fileName: name, bytes: file.size, schemaVersion: version });
   headerCache.set(path, { summary, locations: locations ?? [], fingerprint });
   return summary;
 }
 
-export async function listLegendSamples(directory) {
+export async function readLegendDailySummary(directory, day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('快照日期无效。');
+  try { return await metadata(directory, day + '.ndjson.gz', false); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return null; }
+}
+
+export async function listLegendSamples(directory, { includeBattleDates = false } = {}) {
   let names;
   try { names = await readdir(directory); } catch (error) {
     if (error.code === 'ENOENT') return [];
@@ -203,12 +215,20 @@ export async function listLegendSamples(directory) {
   for (let start = 0; start < names.length; start += 12)
     summaries.push(...await Promise.all(names.slice(start, start + 12).map(name => metadata(directory, name))));
   const dates = new Map();
-  for (const entry of summaries.filter(it => !it.fileName.endsWith('.baseline.ndjson.gz')))
+  for (const entry of summaries.filter(it => !it.fileName.endsWith('.baseline.ndjson.gz'))) {
+    if (includeBattleDates && !Array.isArray(entry.battleDates)) {
+      // Only the history calendar needs detail from legacy packages spanning nonadjacent days.
+      const days = new Set();
+      const path = join(directory, entry.fileName);
+      await readPackage(path, (type, row) => { if (type === 'b') days.add(leagueDate(row[2])); });
+      entry.battleDates = [...days].sort();
+    }
     dates.set(entry.date, { ...entry, hasBaseline: false, baselineOnly: false });
+  }
   for (const baseline of summaries.filter(it => it.fileName.endsWith('.baseline.ndjson.gz'))) {
     const entry = dates.get(baseline.date) ?? {date:baseline.date, fileName:null, bytes:0,
       startedAt:baseline.startedAt, finishedAt:baseline.finishedAt, target:baseline.players, players:0,
-      reports:0, battles:0, earliestBattleDate:null, latestBattleDate:null,
+      reports:0, battles:0, battleDates:[], earliestBattleDate:null, latestBattleDate:null,
       earliestObservationDate:null, latestObservationDate:null, baselineOnly:true};
     Object.assign(entry, {hasBaseline:true, baselineFileName:baseline.fileName, baselineBytes:baseline.bytes,
       baselinePlayers:baseline.players, baselineReports:baseline.reports, baselineStartedAt:baseline.startedAt,
@@ -290,6 +310,7 @@ export async function saveLegendSample(directory, sample) {
     const events = db.prepare(`SELECT count(*) battles,min(day) earliestBattleDate,max(day) latestBattleDate,
       coalesce(sum(attackObserved),0) attackObservations,coalesce(sum(defenseObserved),0) defenseObservations,
       coalesce(sum(attackObserved AND defenseObserved),0) mirroredBattles FROM battles`).get();
+    events.battleDates = db.prepare('SELECT DISTINCT day FROM battles ORDER BY day').all().map(row => row.day);
     const target = Math.max(previous?.target ?? 0, sample.stats?.target ?? sample.target ?? 0) || null;
     const collection = {...previous?.collection};
     for (const key of ['boards','totalBoards','regionBoards','seedPlayers','checked','discoveredOpponents']) {

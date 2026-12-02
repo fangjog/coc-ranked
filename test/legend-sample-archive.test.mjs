@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { listLatestPlayers, listLegendSamples, queryLegendBandOverview, queryLegendSamplePlayers, queryLegendSamples, saveLegendSample } from '../legend-sample-archive.mjs';
 import { bandCsv } from '../desktop/legend-history-csv.mjs';
 
@@ -25,6 +25,24 @@ async function directory(t) {
   t.after(() => rm(dir, {recursive:true,force:true}));
   return dir;
 }
+
+test('历史日历只包含实际有战报的联赛日，兼容有空档的旧包', async t => {
+  const dir = await directory(t);
+  const source = fixture();
+  source.battles[1].timestamp = '2026-11-29T04:59:59Z';
+  const saved = await saveLegendSample(dir, source);
+  const expected = ['2026-11-28', '2026-12-01'];
+  assert.deepEqual(saved.battleDates, expected);
+  const path = join(dir, saved.fileName);
+  const [first, ...rows] = gunzipSync(await readFile(path)).toString('utf8').split('\n');
+  const legacy = JSON.parse(first);
+  delete legacy.battleDates;
+  await writeFile(path, gzipSync([JSON.stringify(legacy), ...rows].join('\n')));
+  const [lightweight] = await listLegendSamples(dir);
+  assert.equal(lightweight.battleDates, undefined);
+  const [reread] = await listLegendSamples(dir, {includeBattleDates:true});
+  assert.deepEqual(reread.battleDates, expected);
+});
 
 test('结算进度独立于同日滚动快照人数，重试不丢已归档的战斗或篡改杯数观察日',async t => {
   const dir=await directory(t);
@@ -385,6 +403,9 @@ test('攻守双方的官方时间相差 2 分钟且跨 13:00，分散于两个�
     battles:[{...latent,timestamp:'2026-12-01T04:59:00Z',defenseObserved:true,defenseTrophies:-40}]}));
   await saveLegendSample(dir,fixture({battles:[{...latent,timestamp:'2026-12-01T05:01:00Z',attackObserved:true,attackTrophies:40}]}));
   const today={from:'2026-12-01',to:'2026-12-01',direction:'defense'};
+  const yesterday = {from:'2026-11-30', to:'2026-11-30', historyPeriod:true};
+  assert.equal((await queryLegendBandOverview(dir, yesterday)).hasRecordedBattles, false);
+  assert.equal((await queryLegendBandOverview(dir, {...today, historyPeriod:true})).hasRecordedBattles, true);
   assert.equal((await queryLegendSamples(dir,today)).battles,1);
   assert.equal((await queryLegendSamples(dir,{from:'2026-11-30',to:'2026-11-30',direction:'defense'})).battles,0);
   const both=await queryLegendSamples(dir,{from:'2026-11-30',to:'2026-12-01',direction:'attack'});

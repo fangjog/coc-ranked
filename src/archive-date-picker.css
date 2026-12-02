@@ -1,0 +1,16 @@
+.archive-date-field, .archive-date-trigger { display: inline-flex; align-items: center; gap: 7px; }
+.archive-date-field > span:first-child { font-weight: 600; }
+.archive-date-trigger { min-height: 33px; font-variant-numeric: tabular-nums; }
+.archive-calendar {
+  position: fixed; inset: auto; position-area: bottom span-right; position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  margin: 4px 0; padding: 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 6px 20px rgb(18 39 55 / .16);
+}
+.archive-calendar-month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+.archive-calendar-month button, .archive-calendar-days button { min-height: 30px; padding: 0; }
+.archive-calendar-month button { width: 30px; font-size: 19px; line-height: 1; }
+.archive-calendar-days { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; text-align: center; }
+.archive-calendar-days > span { font-size: 12px; color: var(--muted); padding: 3px 0; }
+.archive-calendar-days button { border-color: transparent; background: transparent; font-variant-numeric: tabular-nums; }
+.archive-calendar-days button:disabled { color: var(--muted); opacity: .45; }
+.archive-calendar-days button[aria-pressed="true"] { color: var(--blue-strong); border-color: var(--selected-line); background: var(--tint); font-weight: 700; }

@@ -33,7 +33,7 @@ export function createLegendHistoryReader(directory) {
         }
       });
     }
-    const id = JSON.stringify([operation, input]);
+    const id = operation === "startCollection" ? operation : JSON.stringify([operation, input]);
     if (worker.jobs.has(id)) return worker.jobs.get(id).promise;
     const promise = new Promise((resolve, reject) => {
       worker.jobs.set(id, { resolve, reject });
