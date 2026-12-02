@@ -40,6 +40,7 @@ test("the overview keeps its network and strategy chart distinct as leaderboard 
     }));
     assert.equal(html.split('aria-label="玩家与流派关系图"').length - 1, 1);
     assert.equal(html.split('aria-label="流派统计"').length - 1, received ? 1 : 0);
+    assert.match(html, /<dt>平均进攻杯<\/dt><dd><strong>—<\/strong><small>杯\/日 · 0 人日/);
   }
 
   const metricsByTag = new Map(rows.map(({ playerTag }, index) => [playerTag, {
@@ -56,6 +57,14 @@ test("the overview keeps its network and strategy chart distinct as leaderboard 
   assert.match(html, />\+60<\/strong>/);
   assert.match(html, />刷新<\/button>/);
   assert.doesNotMatch(html, /榜单口径|杯数范围|名次范围|13:30 快照|>应用<\/button>/);
+
+  const defenseOnly = new Map([[rows[0].playerTag, { averageDailyDefense: 0, defenseDays: 1 }]]);
+  const defenseHtml = renderToStaticMarkup(createElement(CheckedOverview, {
+    rows, chartScope: "global:20000", board: { data: { hasTierData: true } }, enabled: true,
+    metricsByTag: defenseOnly, metricStatuses: new Map(), strategies: [],
+  }));
+  assert.match(defenseHtml, /<dt>平均防守杯<\/dt><dd><strong>0<\/strong><small>杯\/日 · 1 人日/);
+  assert.doesNotMatch(defenseHtml, /暂无有效攻防记录/);
 });
 
 test("archive strategy chart distinguishes the aggregate rate, all tied attack leaders, and opponent attacks", async t => {

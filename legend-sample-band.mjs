@@ -21,16 +21,18 @@ function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, dire
     metrics.set(p.tag,{strategies:[]});
   }
   let battles=0, identified=0, identifiedScored=0, scored=0, threeStars=0, hasRecordedBattles=false;
+  let attackDays = 0, defenseDays = 0, attackTotal = 0, defenseTotal = 0;
   db.exec('BEGIN');
   try {
     db.exec('DELETE FROM selectedTags');
     const insert = db.prepare('INSERT INTO selectedTags VALUES(?)');
     for (const tag of selected.keys()) insert.run(tag);
     if (from && to && selected.size) {
-      const stats = db.prepare(`SELECT s.direction,s.tag,s.strategy,sum(s.n) n,sum(s.scored) scored,sum(s.threeStars) stars
-        FROM sideStats s JOIN selectedTags cohort ON cohort.tag=s.tag
+      const cohortWindow = `FROM sideStats s JOIN selectedTags cohort ON cohort.tag=s.tag
         ${historyPeriod ? 'JOIN historyMembers h ON h.tag=s.tag AND h.day=s.day' : ''}
-        WHERE s.day BETWEEN ? AND ? GROUP BY s.direction,s.tag,s.strategy`);
+        WHERE s.day BETWEEN ? AND ?`;
+      const stats = db.prepare(`SELECT s.direction,s.tag,s.strategy,sum(s.n) n,sum(s.scored) scored,sum(s.threeStars) stars
+        ${cohortWindow} GROUP BY s.direction,s.tag,s.strategy`);
       for (const r of stats.iterate(from,to)) {
         hasRecordedBattles = true;
         const player = selected.get(r.tag);
@@ -57,17 +59,27 @@ function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, dire
           metrics.get(r.tag).strategies.push({ strategy:r.strategy, scoredCount:r.scored, threeStarCount:r.stars });
         }
       }
-      if (historyPeriod) {
-        const cups = db.prepare(`SELECT b.attackerTag,
-          CASE WHEN count(b.attackTrophies) = count(*) THEN sum(b.attackTrophies) END AS trophies,
-          count(*) = 8 AND count(*) FILTER (WHERE b.attackTrophies = 40) = 8 AS perfectDay
-          FROM battles b JOIN selectedTags c ON c.tag=b.attackerTag
-          JOIN historyMembers h ON h.tag=b.attackerTag AND h.day=b.day
-          WHERE b.day BETWEEN ? AND ? GROUP BY b.attackerTag`);
-        for (const row of cups.iterate(from,to)) {
-          const player = selected.get(row.attackerTag);
-          player.attackTrophies = row.trophies;
-          player.perfectDay = from === to && Boolean(row.perfectDay);
+      const cups = db.prepare(`WITH daily AS (
+        SELECT s.direction, s.tag, s.day, sum(s.n) AS battles,
+          CASE WHEN sum(s.trophyCount) = sum(s.n) THEN sum(s.trophySum) END AS trophies
+        ${cohortWindow} GROUP BY s.direction,s.tag,s.day
+      )
+      SELECT direction, count(trophies) FILTER (WHERE battles=8) AS fullDays,
+        sum(trophies) FILTER (WHERE battles=8) AS fullDayTrophies
+        ${historyPeriod ? ', tag, CASE WHEN count(trophies)=count(*) THEN sum(trophies) END AS periodTrophies' : ''}
+      FROM daily GROUP BY direction ${historyPeriod ? ', tag' : ''}`);
+      for (const row of cups.iterate(from,to)) {
+        if (row.direction === 'attack') {
+          attackDays += row.fullDays;
+          attackTotal += row.fullDayTrophies ?? 0;
+          if (historyPeriod) {
+            const player = selected.get(row.tag);
+            player.attackTrophies = row.periodTrophies;
+            player.perfectDay = from === to && row.fullDayTrophies === 320;
+          }
+        } else {
+          defenseDays += row.fullDays;
+          defenseTotal += row.fullDayTrophies ?? 0;
         }
       }
     }
@@ -103,7 +115,9 @@ function collectBand(db, roster, {from,to,historyPeriod}, bounds, rankType, dire
         if (complete.size === charts.size) break;
       }
     }
-    return {all,selected,metrics,strategies,battles,identified,identifiedScored,scored,threeStars,hasRecordedBattles};
+    return {all,selected,metrics,strategies,battles,identified,identifiedScored,scored,threeStars,hasRecordedBattles,
+      averageDailyAttack:attackDays ? attackTotal / attackDays : null, attackDays,
+      averageDailyDefense:defenseDays ? defenseTotal / defenseDays : null, defenseDays};
   } finally { db.exec('ROLLBACK'); }
 }
 

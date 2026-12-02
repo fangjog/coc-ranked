@@ -5,11 +5,11 @@ import { finished } from "node:stream/promises";
 import ExcelJS from "exceljs";
 import unzipper from "unzipper";
 
-const version = 2;
+const version = 3;
 const headings = {
   榜单信息: ["格式版本", "地区", "请求排名上限", "榜单获取时间（UTC）", "含段位", "分页中断", "玩家数", "战报条数", "流派明细数", "缓存批次"],
   玩家排名: ["名次", "玩家标签", "村庄名", "当前杯数", "上次名次", "大本营", "部落名", "部落标签"],
-  两日战绩: ["玩家标签", "战报获取时间（UTC）", "有战报", "常用流派", "识别状态", "常用流派场次", "有效进攻", "三星率", "日均进攻杯", "完整进攻日", "日均净杯", "完整攻防日", "流派数"],
+  两日战绩: ["玩家标签", "战报获取时间（UTC）", "有战报", "常用流派", "识别状态", "常用流派场次", "有效进攻", "三星率", "日均进攻杯", "完整进攻日", "日均净杯", "完整攻防日", "流派数", "日均防守杯", "完整防守日"],
   流派明细: ["玩家标签", "流派", "使用场次", "有星数场次", "三星场次", "三星率", "实战配兵"],
 };
 const sheetNames = Object.keys(headings);
@@ -65,6 +65,11 @@ function validate({ board, entries }) {
       && count(m.strategyCount) && count(m.attackCount) && nullable(m.threeStarRate, rate)
       && nullable(m.averageDailyAttack, Number.isFinite) && nullable(m.averageDailyNet, Number.isFinite)
       && count(m.attackDays) && count(m.completedDays) && Array.isArray(m.strategies));
+    // Entries from older workbooks may still be visible while the board refreshes.
+    if (m.defenseDays !== undefined || m.averageDailyDefense !== undefined) {
+      requireValid(count(m.defenseDays) && m.defenseDays <= 2 && (m.defenseDays === 0 ? m.averageDailyDefense === null
+        : Number.isFinite(m.averageDailyDefense) && m.averageDailyDefense >= -320 && m.averageDailyDefense <= 0));
+    }
     const names = new Set();
     for (const s of m.strategies) {
       requireValid(text(s.strategy) && s.strategy.length && !names.has(s.strategy)
@@ -114,7 +119,7 @@ export async function writeLegendWorkbook(path, snapshot) {
     for (const { playerTag, checkedAt, metrics: m } of entries) {
       stats.addRow([playerTag, new Date(checkedAt).toISOString(), m !== null, m?.strategy, m?.strategyStatus, m?.strategyCount,
         m?.attackCount, m?.threeStarRate, m?.averageDailyAttack, m?.attackDays, m?.averageDailyNet, m?.completedDays,
-        m?.strategies.length ?? 0]).commit();
+        m?.strategies.length ?? 0, m?.averageDailyDefense, m?.defenseDays]).commit();
     }
     stats.commit();
     const styles = sheet(book, "流派明细");
@@ -164,7 +169,7 @@ async function* readSheets(path) {
 export async function readLegendWorkbook(path, expectedLimit) {
   try {
     const seen = new Set();
-    let info, legacyStyles;
+    let info, legacyStyles, legacyStats;
     const rows = [], entries = [], styles = new Map(), expectedStyles = new Map();
     let styleCount = 0;
     for await (const ws of readSheets(path)) {
@@ -178,10 +183,12 @@ export async function readLegendWorkbook(path, expectedLimit) {
         const cells = titles.map((_, i) => row.getCell(i + 1).value);
         if (n === 1) {
           if (name === "流派明细") legacyStyles = cells.at(-1) === null;
-          const expected = name === "流派明细" && legacyStyles ? titles.slice(0, -1) : titles;
+          if (name === "两日战绩") legacyStats = cells.slice(-2).every(value => value === null);
+          const expected = name === "流派明细" && legacyStyles ? titles.slice(0, -1)
+            : name === "两日战绩" && legacyStats ? titles.slice(0, -2) : titles;
           requireValid(expected.every((title, i) => title === cells[i]));
         } else if (name === "榜单信息") {
-          requireValid(n === 2 && [1, version].includes(cells[0]));
+          requireValid(n === 2 && [1, 2, version].includes(cells[0]));
           if (expectedLimit != null && cells[2] !== expectedLimit) return null;
           info = cells;
         } else if (name === "玩家排名") {
@@ -189,12 +196,15 @@ export async function readLegendWorkbook(path, expectedLimit) {
           rows.push({ rank, playerTag, playerName, trophies, previousRank, townHallLevel, clanName: clanName ?? "", clanTag: clanTag ?? "" });
         } else if (name === "两日战绩") {
           const [playerTag, timestamp, available, strategy, strategyStatus, strategyCount, attackCount, threeStarRate,
-            averageDailyAttack, attackDays, averageDailyNet, completedDays, totalStyles] = cells;
+            averageDailyAttack, attackDays, averageDailyNet, completedDays, totalStyles, averageDailyDefense, defenseDays] = cells;
           requireValid(isoTime(timestamp) && bool(available) && count(totalStyles));
-          requireValid(available || (totalStyles === 0 && cells.slice(3, 12).every(value => value === null)));
+          requireValid(available || (totalStyles === 0 && cells.slice(3, 12).every(value => value === null)
+            && averageDailyDefense === null && defenseDays === null));
+          requireValid(defenseDays !== null || averageDailyDefense === null);
           expectedStyles.set(playerTag, totalStyles);
           const metrics = available ? { strategy, ...(strategyStatus !== null && { strategyStatus }), strategyCount, attackCount,
-            threeStarRate, averageDailyAttack, attackDays, averageDailyNet, completedDays, strategies: [] } : null;
+            threeStarRate, averageDailyAttack, attackDays, averageDailyNet, completedDays,
+            ...(defenseDays !== null && { averageDailyDefense, defenseDays }), strategies: [] } : null;
           entries.push({ playerTag, checkedAt: Date.parse(timestamp), metrics });
         } else {
           const [playerTag, strategy, used, scoredCount, threeStarCount, ratio, sampleArmy] = cells;
@@ -207,7 +217,7 @@ export async function readLegendWorkbook(path, expectedLimit) {
       }
       requireValid(n >= 1);
     }
-    requireValid(info && (info[0] === 1) === legacyStyles && seen.size === sheetNames.length
+    requireValid(info && (info[0] === 1) === legacyStyles && (info[0] < 3) === legacyStats && seen.size === sheetNames.length
       && rows.length === info[6] && entries.length === info[7] && styleCount === info[8]);
     for (const entry of entries) {
       const used = styles.get(entry.playerTag) ?? [];

@@ -39,7 +39,7 @@ export function createLegendMetricsService({ readHistory, onCollected, makeColle
     session.boards.set(key, roster);
     const time = now();
     for (const { playerTag, checkedAt, metrics } of savedEntries) {
-      if (!roster.has(playerTag) || !metrics || !Number.isFinite(checkedAt) || !freshLegendSnapshot(checkedAt, time)) continue;
+      if (!roster.has(playerTag) || metrics?.defenseDays == null || !Number.isFinite(checkedAt) || !freshLegendSnapshot(checkedAt, time)) continue;
       if (session.cache.get(playerTag)?.checkedAt >= checkedAt) continue;
       session.cache.set(playerTag, { metrics, checkedAt, day: legendDayNumber(checkedAt), expiresAt: checkedAt + lifetime });
     }

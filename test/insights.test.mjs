@@ -5,7 +5,7 @@ import { getReport } from "../analytics.mjs";
 import { decodeArmyShareCode } from "../collector.mjs";
 import { workbookBytes } from "../files.mjs";
 import {
-  armySets, attacksWithEquipment, defenseRanks, equipmentUsage, legendPlayerMetrics,
+  armySets, attacksWithEquipment, defenseRanks, equipmentUsage, legendDailyTrophyAverages, legendPlayerMetrics,
   legendStrategyLeaderboard, myAttacksByOpponent, playerStrategySamples, playerStrategyStats, sortLegendPlayers,
 } from "../insights.mjs";
 
@@ -112,13 +112,14 @@ test("Legend board metrics use up to sixteen attacks across the two latest leagu
     ],
     attackCount: 16, threeStarRate: 0.5,
     averageDailyAttack: 240, attackDays: 2,
-    averageDailyNet: 40, completedDays: 2,
+    averageDailyDefense: -200, defenseDays: 2, averageDailyNet: 40, completedDays: 2,
   });
 
   const extra = { ...today[0], timestamp: "2026-11-27T12:00:00Z" };
   const anomalous = legendPlayerMetrics({ attacks: [...attacks, extra], defenses }, now);
   assert.equal(anomalous.attackCount, 16);
   assert.equal(anomalous.attackDays, 1);
+  assert.equal(anomalous.defenseDays, 2);
   assert.equal(anomalous.completedDays, 1);
 });
 
@@ -131,14 +132,14 @@ test("incomplete defenses do not discard a complete attack day from the attack a
     strategies: [{ strategy: "龙流", count: 16, scoredCount: 16, threeStarCount: 8 }],
     attackCount: 16, threeStarRate: 0.5,
     averageDailyAttack: 240, attackDays: 2,
-    averageDailyNet: -80, completedDays: 1,
+    averageDailyDefense: -240, defenseDays: 1, averageDailyNet: -80, completedDays: 1,
   });
   assert.deepEqual(legendPlayerMetrics({ attacks: [{ ...attacks[0], trophyDelta: null }, ...attacks.slice(1)], defenses }, now), {
     strategy: "龙流", strategyCount: 16,
     strategies: [{ strategy: "龙流", count: 16, scoredCount: 16, threeStarCount: 8 }],
     attackCount: 16, threeStarRate: 0.5,
     averageDailyAttack: 160, attackDays: 1,
-    averageDailyNet: -80, completedDays: 1,
+    averageDailyDefense: -240, defenseDays: 1, averageDailyNet: -80, completedDays: 1,
   });
 });
 
@@ -146,13 +147,14 @@ test("Legend board metrics distinguish missing samples, zero scores, and tied na
   const now = new Date("2026-11-27T18:00:00Z");
   const none = {
     strategy: null, strategyStatus: "no-attacks", strategyCount: 0, strategies: [], attackCount: 0, threeStarRate: null,
-    averageDailyAttack: null, attackDays: 0, averageDailyNet: null, completedDays: 0,
+    averageDailyAttack: null, attackDays: 0, averageDailyDefense: null, defenseDays: 0, averageDailyNet: null, completedDays: 0,
   };
   assert.deepEqual(legendPlayerMetrics({}, now), none);
   const attacks = legendRows("2026-11-26", 0, { stars: 0, strategy: "其他" });
   const defenses = legendRows("2026-11-26", 0);
   assert.deepEqual(legendPlayerMetrics({ attacks, defenses }, now), {
-    ...none, strategyStatus: "no-army", attackCount: 8, threeStarRate: 0, averageDailyAttack: 0, attackDays: 1, averageDailyNet: 0, completedDays: 1,
+    ...none, strategyStatus: "no-army", attackCount: 8, threeStarRate: 0, averageDailyAttack: 0, attackDays: 1,
+    averageDailyDefense: 0, defenseDays: 1, averageDailyNet: 0, completedDays: 1,
   });
   assert.equal(legendPlayerMetrics({ attacks: [{ ...attacks[0], army: decodeArmyShareCode("u1x12345") }] }, now).strategyStatus, "unrecognized");
   const mixed = [
@@ -165,6 +167,33 @@ test("Legend board metrics distinguish missing samples, zero scores, and tied na
   assert.equal(eitherOrder.strategyCount, 1);
   assert.deepEqual(legendPlayerMetrics({ attacks: [...mixed].reverse(), defenses }, now), eitherOrder);
   assert.equal(legendPlayerMetrics({ attacks, defenses: [...defenses, { ...defenses[0] }] }, now).averageDailyNet, null);
+});
+
+test("board trophy averages count each eligible player-day once per side, including independent defense days", () => {
+  const now = new Date("2026-11-27T18:00:00Z");
+  const defense = legendRows("2026-11-27", -40);
+  const defenseOnly = legendPlayerMetrics({ defenses: defense }, now);
+  assert.equal(defenseOnly.averageDailyDefense, -320);
+  assert.equal(defenseOnly.defenseDays, 1);
+  assert.equal(defenseOnly.completedDays, 0);
+  for (const trophyDelta of [null, 10, -41, -5.5]) {
+    assert.equal(legendPlayerMetrics({ defenses: [{ ...defense[0], trophyDelta }, ...defense.slice(1)] }, now).defenseDays, 0);
+  }
+  const mixed = legendPlayerMetrics({
+    attacks: [...legendRows("2026-11-26", 40), ...legendRows("2026-11-27", 20)],
+    defenses: [...legendRows("2026-11-26", 0), ...legendRows("2026-11-27", -10)],
+  }, now);
+  const metrics = new Map([
+    ["#MIXED", mixed], ["#DEF", defenseOnly], ["#OLD", { averageDailyAttack: 0, attackDays: 1 }],
+    ["#OFFBOARD", mixed], ["#NODATA", null],
+  ]);
+  const rows = ["#MIXED", "#DEF", "#OLD", "#NODATA", "#PENDING"].map(playerTag => ({ playerTag }));
+  assert.deepEqual(legendDailyTrophyAverages(rows, metrics), {
+    averageDailyAttack: 160, attackDays: 3, averageDailyDefense: -400 / 3, defenseDays: 3,
+  });
+  assert.deepEqual(legendDailyTrophyAverages([], metrics), {
+    averageDailyAttack: null, attackDays: 0, averageDailyDefense: null, defenseDays: 0,
+  });
 });
 
 test("Legend strategy board pools scored attacks per named strategy within the selected roster", () => {

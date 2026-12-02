@@ -368,8 +368,10 @@ function emptyDay(date) {
 }
 
 function sideSummarySQL(tagColumn, observedColumn, direction) {
+  const trophyColumn = direction === 'attack' ? 'attackTrophies' : 'defenseTrophies';
   return `SELECT day,${tagColumn} tag,'${direction}' direction,${observedColumn} observed,strategy,
     count(*) n, count(stars) scored, sum(CASE WHEN stars=3 THEN 1 ELSE 0 END) threeStars,
+    count(${trophyColumn}) trophyCount, sum(${trophyColumn}) trophySum,
     count(destruction) nDestruction, coalesce(sum(destruction),0) sumDestruction
     FROM battles GROUP BY day,${tagColumn},${observedColumn},strategy`;
 }

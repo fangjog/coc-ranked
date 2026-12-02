@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { scoreText, SortHeader, Trophy } from "./Standings.jsx";
 import { formatTime } from "./battle-time.mjs";
+import DailyTrophyReadings from "./DailyTrophyReadings.jsx";
 import LegendSampleTrend from "./LegendSampleTrend.jsx";
 import HistoryCsvButton from "./HistoryCsvButton.jsx";
 import OverviewStrategyChart from "./OverviewStrategyChart.jsx";
@@ -229,12 +230,13 @@ export default function LegendBandOverview({ date, files, period, dateFilter, re
       <p className="history-coverage">{period
         ? "战报联赛日 " + (period.from === period.to ? period.from : period.from + " 至 " + period.to) + " · 北京时间 13:00 换日"
         : <>杯数采样 {data.observedAt ? formatTime(data.observedAt) : data.date}{data.basis === "baseline" && " · 结算后基准"} · {caption}</>}</p>
-      <dl className="band-readings">
-        <div><dt>{period ? "样本玩家" : rangeText(query) + " · 样本玩家"}</dt><dd>{scoreText(data.cohortPlayers)} <small>{!period && "/ " + scoreText(data.samplePlayers) + " "}人</small></dd></div>
-        <div><dt>{defense ? "防守场次" : "进攻场次"}</dt><dd>{scoreText(data.battles)} <small>场</small></dd></div>
-        <div><dt>使用流派</dt><dd>{chartRows[0]?.strategy || "—"} {chartRows[0] && <small>出场率 {rate(chartRows[0].scoredCount, data.identifiedScored)}</small>}</dd></div>
-        <div><dt>三星率</dt><dd>{rate(data.threeStars, data.scored)} {data.scored > 0 && <small>{scoreText(data.threeStars)} / {scoreText(data.scored)} 场</small>}</dd></div>
-      </dl>
+      <div className="band-readings">
+        <dl><dt>{period ? "样本玩家" : rangeText(query) + " · 样本玩家"}</dt><dd>{scoreText(data.cohortPlayers)} <small>{!period && "/ " + scoreText(data.samplePlayers) + " "}人</small></dd></dl>
+        <dl><dt>{defense ? "防守场次" : "进攻场次"}</dt><dd>{scoreText(data.battles)} <small>场</small></dd></dl>
+        <dl><dt>使用流派</dt><dd>{chartRows[0]?.strategy || "—"} {chartRows[0] && <small>出场率 {rate(chartRows[0].scoredCount, data.identifiedScored)}</small>}</dd></dl>
+        <dl><dt>三星率</dt><dd>{rate(data.threeStars, data.scored)} {data.scored > 0 && <small>{scoreText(data.threeStars)} / {scoreText(data.scored)} 场</small>}</dd></dl>
+        <DailyTrophyReadings stats={data}/>
+      </div>
       {chartRows.length ? <OverviewStrategyChart key={[date,query.minTrophies,query.maxTrophies,query.direction].join("/")}
         strategies={chartRows} total={data.identifiedScored} defense={defense}
         onLookupPlayer={onLookupPlayer} selectedStrategy={query.strategy ?? null}

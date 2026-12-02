@@ -33,7 +33,7 @@ test("show Excel samples immediately; overdue samples remain visible during refr
   const rows = ["#WARM", "#STALE", "#MISSING", "#OTHERDAY"].map(playerTag => ({ playerTag }));
   const expired = now - 600_000;
   const saved = restoredLegendMetrics([
-    { playerTag: "#WARM", metrics: { n: 1 }, checkedAt: expired + 1 },
+    { playerTag: "#WARM", metrics: { n: 1, defenseDays: 0 }, checkedAt: expired + 1 },
     { playerTag: "#STALE", metrics: { n: 2 }, checkedAt: expired },
     { playerTag: "#OTHERDAY", metrics: { n: 3 }, checkedAt: now - 86_400_000 },
     { playerTag: "#MISSING", metrics: null, checkedAt: now },
@@ -67,4 +67,14 @@ test("show Excel samples immediately; overdue samples remain visible during refr
   assert.deepEqual(updated.statuses.get("#STALE"), { metrics: { n: 5 }, checkedAt: now + 30_000, stale: false, refreshFailed: false, restoredUntil: null });
   assert.equal(updated.staleFailedCount, 0);
   assert.equal(legendMetricView(rows, success, saved, now + 86_400_000, "roster").statuses.size, 0);
+});
+
+test("old snapshots display their existing metrics while the missing daily defense is re-collected", () => {
+  const now = Date.parse("2026-11-27T06:00:00Z");
+  const day = legendDayNumber(now);
+  const rows = [{ playerTag: "#OLD" }];
+  const saved = restoredLegendMetrics([{ playerTag: "#OLD", checkedAt: now, metrics: { attackDays: 1, averageDailyAttack: 100 } }], now);
+  const view = legendMetricView(rows, undefined, saved, now, "board");
+  assert.equal(view.statuses.get("#OLD").metrics.averageDailyAttack, 100);
+  assert.deepEqual(nextLegendMetricBatch(rows, view.settled, undefined, day, saved), ["#OLD"]);
 });

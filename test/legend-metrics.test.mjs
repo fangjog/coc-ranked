@@ -103,12 +103,13 @@ test("Excel samples warm only current roster members and preserve their original
     makeCollector: () => async tag => tag === "#FAILED" ? null : { sample: "new" },
     onCollected: (...args) => { written.push(args); },
   });
-  const tags = ["#FRESH", "#YESTERDAY", "#FAILED", "#FUTURE"];
+  const tags = ["#FRESH", "#YESTERDAY", "#FAILED", "#FUTURE", "#OLDFORMAT"];
   const entries = [
-    { playerTag: "#FRESH", checkedAt: captured, metrics: { sample: "disk" } },
+    { playerTag: "#FRESH", checkedAt: captured, metrics: { sample: "disk", defenseDays: 0 } },
     { playerTag: "#OTHER", checkedAt: captured, metrics: { sample: "another board" } },
     { playerTag: "#YESTERDAY", checkedAt: time - 8 * 60_000, metrics: { sample: "previous day" } },
     { playerTag: "#FUTURE", checkedAt: time + 1, metrics: { sample: "future" } },
+    { playerTag: "#OLDFORMAT", checkedAt: captured, metrics: { averageDailyAttack: 120, attackDays: 2 } },
   ];
   const setRows = () => service.setRows("test", tags.map(playerTag => ({ playerTag })), "global", entries);
   const get = async tags => (await service.fetchBatch("test", tags, "global", true)).entries;
@@ -116,8 +117,8 @@ test("Excel samples warm only current roster members and preserve their original
   assert.deepEqual(await get(["#FRESH", "#OTHER"]), [entries[0]]);
   assert.deepEqual(written, []);
   const collected = await get(tags.slice(1));
-  assert.deepEqual(collected.map(entry => entry.metrics?.sample ?? null), ["new", null, "new"]);
-  assert.deepEqual(written.map(entry => entry[0]), ["#YESTERDAY", "#FUTURE"]);
+  assert.deepEqual(collected.map(entry => entry.metrics?.sample ?? null), ["new", null, "new", "new"]);
+  assert.deepEqual(written.map(entry => entry[0]), ["#YESTERDAY", "#FUTURE", "#OLDFORMAT"]);
   time = captured + 600_000;
   setRows();
   const [refreshed] = await get(["#FRESH"]);
@@ -125,7 +126,7 @@ test("Excel samples warm only current roster members and preserve their original
   assert.deepEqual(written.at(-1), ["#FRESH", refreshed.metrics, time]);
   setRows();
   assert.deepEqual(await get(["#FRESH"]), [refreshed]);
-  assert.equal(written.length, 3);
+  assert.equal(written.length, 4);
 });
 
 test("a collection finishing after a credential switch or league-day reset never reaches the workbook", async () => {

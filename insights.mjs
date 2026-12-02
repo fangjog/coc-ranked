@@ -209,17 +209,25 @@ export function legendPlayerMetrics(history, now = new Date()) {
 
   let attackTotal = 0;
   let attackDays = 0;
+  let defenseTotal = 0;
+  let defenseDays = 0;
   let net = 0;
   let completedDays = 0;
-  for (const [day, rows] of attacks) {
-    const gained = fullDayTrophies(rows, 0, 40);
-    if (gained === null) continue;
-    attackTotal += gained;
-    attackDays += 1;
+  for (let day = yesterday; day <= yesterday + 1; day++) {
+    const gained = fullDayTrophies(attacks.get(day), 0, 40);
     const lost = fullDayTrophies(defenses.get(day), -40, 0);
-    if (lost === null) continue;
-    net += gained + lost;
-    completedDays += 1;
+    if (gained !== null) {
+      attackTotal += gained;
+      attackDays++;
+    }
+    if (lost !== null) {
+      defenseTotal += lost;
+      defenseDays++;
+    }
+    if (gained !== null && lost !== null) {
+      net += gained + lost;
+      completedDays++;
+    }
   }
 
   return {
@@ -236,8 +244,30 @@ export function legendPlayerMetrics(history, now = new Date()) {
     threeStarRate: attackCount ? threeStarCount / attackCount : null,
     averageDailyAttack: attackDays ? attackTotal / attackDays : null,
     attackDays,
+    averageDailyDefense: defenseDays ? defenseTotal / defenseDays : null,
+    defenseDays,
     averageDailyNet: completedDays ? net / completedDays : null,
     completedDays,
+  };
+}
+
+export function legendDailyTrophyAverages(rows, metricsByTag) {
+  let attackTotal = 0, attackDays = 0;
+  let defenseTotal = 0, defenseDays = 0;
+  for (const { playerTag } of rows) {
+    const m = metricsByTag.get(playerTag);
+    if (m?.attackDays > 0 && Number.isFinite(m.averageDailyAttack)) {
+      attackTotal += m.averageDailyAttack * m.attackDays;
+      attackDays += m.attackDays;
+    }
+    if (m?.defenseDays > 0 && Number.isFinite(m.averageDailyDefense)) {
+      defenseTotal += m.averageDailyDefense * m.defenseDays;
+      defenseDays += m.defenseDays;
+    }
+  }
+  return {
+    averageDailyAttack: attackDays ? attackTotal / attackDays : null, attackDays,
+    averageDailyDefense: defenseDays ? defenseTotal / defenseDays : null, defenseDays,
   };
 }
 

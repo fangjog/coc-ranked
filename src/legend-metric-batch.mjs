@@ -29,7 +29,7 @@ export function legendMetricView(rows, live, saved, cutoff, refreshKey) {
     const sample = restored ? disk : attempt;
     const metrics = sample?.metrics ?? null;
     const checkedAt = metrics ? sample.checkedAt : null;
-    const stale = Boolean(metrics && checkedAt + lifetime <= cutoff);
+    const stale = Boolean(metrics && (checkedAt + lifetime <= cutoff || (restored && metrics.defenseDays == null)));
     const refreshFailed = attempt?.refreshKey === refreshKey && Number.isFinite(attempt?.failedAt)
       && attempt.failedAt >= (checkedAt ?? -Infinity);
     const coolingDown = refreshFailed && attempt.failedAt + retryDelay > cutoff;

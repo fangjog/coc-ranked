@@ -1,5 +1,7 @@
 import { Fragment, useMemo } from "react";
+import { legendDailyTrophyAverages } from "../insights.mjs";
 import { formatTime } from "./battle-time.mjs";
+import DailyTrophyReadings from "./DailyTrophyReadings.jsx";
 import StrategyNetwork from "./StrategyNetwork.jsx";
 import OverviewStrategyChart from "./OverviewStrategyChart.jsx";
 import "./ranked-overview.css";
@@ -40,6 +42,7 @@ export default function RankedOverview({ rows, strategies, metricsByTag, metricS
   const popular = byUsage[0];
   const stars = useMemo(() => bestPlayer(rows, metricsByTag, "threeStarRate", "attackCount"), [rows, metricsByTag]);
   const net = useMemo(() => bestPlayer(rows, metricsByTag, "averageDailyNet", "completedDays"), [rows, metricsByTag]);
+  const daily = useMemo(() => legendDailyTrophyAverages(rows, metricsByTag), [rows, metricsByTag]);
   const fallback = board.data?.hasTierData === false;
 
   let status;
@@ -48,7 +51,7 @@ export default function RankedOverview({ rows, strategies, metricsByTag, metricS
   else if (board.status === "error") status = board.error;
   else if (waiting) status = rows.length ? "正在更新全球榜…" : "正在读取全球榜…";
   else if (!rows.length) status = "本次榜单没有成员。";
-  else if (!pending && !unavailable && !popular && !stars && !net) status = "近两个联赛日暂无有效攻防记录。";
+  else if (!pending && !unavailable && !popular && !stars && !net && !daily.attackDays && !daily.defenseDays) status = "近两个联赛日暂无有效攻防记录。";
 
   return <section className="ranked-overview" aria-label="全球榜总览">
     <header className="overview-header"><div>
@@ -80,6 +83,7 @@ export default function RankedOverview({ rows, strategies, metricsByTag, metricS
           name={net && (net.player.playerName || net.player.playerTag)}
           sample={net && `杯/日 · ${net.stats.completedDays} 个完整联赛日`}
           onClick={net && onLookupPlayer && (() => onLookupPlayer(net.player.playerTag))} />
+        <DailyTrophyReadings stats={daily}/>
     </div>
     <Fragment key={chartScope}>
       {!!rows.length && <StrategyNetwork rows={rows} strategies={byUsage} metricsByTag={metricsByTag}

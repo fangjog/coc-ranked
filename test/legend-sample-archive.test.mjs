@@ -244,6 +244,53 @@ test('旧滚动档的前一日只呈现有该日实测记录的主体，保留�
   assert.equal(next.battles,1);
 });
 
+test('杯段与历史的日均攻防杯分开按完整人日加权，沿用当天的样本名单', async t => {
+  const dir = await directory(t);
+  const first = '2026-11-30', second = '2026-12-01', third = '2026-12-02';
+  const sample = ['#PA', '#PB', '#PC', '#PD', '#PE'].map((tag, index) => ({
+    tag, trophies: tag === '#PC' ? 5200 : 5050 + index, reportOk:true,
+  }));
+  function side(day, tag, direction, count, cups, missingLast = false) {
+    return Array.from({length:count}, (_, i) => {
+      const opponent = '#OP' + i;
+      const delta = missingLast && i === count - 1 ? null : cups;
+      const roles = direction === 'attack'
+        ? {attackerTag:tag, defenderTag:opponent, attackTrophies:delta, attackObserved:true}
+        : {attackerTag:opponent, defenderTag:tag, defenseTrophies:delta, defenseObserved:true};
+      return {...roles, timestamp:`${day}T08:0${i}:00Z`};
+    });
+  }
+  async function settle(date, day, players, battles) {
+    await saveLegendSample(dir, fixture({startedAt:date+'T05:01:00Z', finishedAt:date+'T05:15:00Z',
+      stats:{target:players.length}, settledBattleDate:day, settledComplete:true, players, battles}));
+  }
+  const attacks = side(first, '#PA', 'attack', 8, 40);
+  await settle(second, first, sample, [
+    ...attacks, attacks[0], ...side(first,'#PA','defense',7,-30),
+    ...side(first,'#PB','attack',8,40,true), ...side(first,'#PB','defense',8,0),
+    ...side(first,'#PC','attack',8,30), ...side(first,'#PC','defense',9,-40),
+    ...side(first,'#PD','attack',9,40), ...side(first,'#PD','defense',8,-40,true),
+    ...side(first,'#PE','attack',4,40), ...side(first,'#PE','defense',4,-5),
+  ]);
+  await settle(third, second, sample.filter(p => p.tag !== '#PB'), [
+    ...side(second,'#PA','attack',8,0), ...side(second,'#PA','defense',8,-15),
+    ...side(second,'#PB','attack',8,40), ...side(second,'#PB','defense',8,-40),
+    ...side(second,'#PC','attack',7,30), ...side(second,'#PC','defense',8,-20),
+    ...side(second,'#PE','attack',4,40), ...side(second,'#PE','defense',4,-5),
+  ]);
+  async function averages(input) {
+    const {averageDailyAttack,attackDays,averageDailyDefense,defenseDays} = await queryLegendBandOverview(dir,input);
+    return [averageDailyAttack,attackDays,averageDailyDefense,defenseDays];
+  }
+  for (const direction of ['attack','defense']) {
+    assert.deepEqual(await averages({date:second, minTrophies:5050, maxTrophies:5060, direction}), [320,1,0,1]);
+    assert.deepEqual(await averages({historyPeriod:true, from:first, to:second, direction}), [560/3,3,-280/3,3]);
+  }
+  assert.deepEqual(await averages({date:third, minTrophies:5050, maxTrophies:5050}), [0,1,-120,1]);
+  assert.deepEqual(await averages({date:second, minTrophies:5053, maxTrophies:5054}), [null,0,null,0]);
+  assert.deepEqual(await averages({date:third, minTrophies:6000}), [null,0,null,0]);
+});
+
 test('万人默认以进攻方在杯段内的有效进攻比较三星率，列出所有等率玩家', async t => {
   const dir = await directory(t);
   const players = ['A','B','C','D','E','F','G','Z'].map((id,index) => ({

@@ -23,10 +23,10 @@ function snapshot(size) {
     playerTag, checkedAt: Date.parse(now) - i,
     metrics: i % 13 === 0 ? null : i % 7 === 0 ? {
       strategy: null, strategyStatus: "no-army", strategyCount: 0, attackCount: 1, threeStarRate: 0,
-      averageDailyAttack: null, attackDays: 0, averageDailyNet: null, completedDays: 0, strategies: [],
+      averageDailyAttack: null, attackDays: 0, averageDailyDefense: null, defenseDays: 0, averageDailyNet: null, completedDays: 0, strategies: [],
     } : {
       strategy: "龙流", strategyCount: 9, attackCount: 13, threeStarRate: 8 / 13,
-      averageDailyAttack: 234.5, attackDays: 2, averageDailyNet: -15.5, completedDays: 2,
+      averageDailyAttack: 234.5, attackDays: 2, averageDailyDefense: -250, defenseDays: 2, averageDailyNet: -15.5, completedDays: 2,
       strategies: [{ strategy: "龙流", count: 9, scoredCount: 9, threeStarCount: 8 },
         { strategy: "蓝胖", count: 5, scoredCount: 4, threeStarCount: 0 },
         { strategy: "未出星数", count: 1, scoredCount: 0, threeStarCount: 0 }],
@@ -98,7 +98,7 @@ test("missing, truncated, incompatible and incomplete workbooks are cache misses
   }
 });
 
-test("v2 restores real army examples; v1 or an unreadable optional lineup still restores the original two-day totals", async t => {
+test("legacy workbooks retain the known attack and net totals without inventing defense days", async t => {
   const file = join(await directory(t), "board.xlsx");
   const expected = snapshot(4);
   const first = expected.entries[0].metrics.strategies[0];
@@ -114,9 +114,21 @@ test("v2 restores real army examples; v1 or an unreadable optional lineup still 
   styles.getCell("G2").value = '{"troops":[{"name":{}}]}';
   await book.xlsx.writeFile(file);
   assert.deepEqual(await readLegendWorkbook(file), expected);
+  book.getWorksheet("两日战绩").spliceColumns(14, 2);
+  book.getWorksheet("榜单信息").getCell("A2").value = 2;
+  for (const { metrics } of expected.entries) {
+    if (metrics) {
+      delete metrics.averageDailyDefense;
+      delete metrics.defenseDays;
+    }
+  }
+  await book.xlsx.writeFile(file);
+  assert.deepEqual(await readLegendWorkbook(file), expected);
   styles.spliceColumns(7, 1);
   book.getWorksheet("榜单信息").getCell("A2").value = 1;
   await book.xlsx.writeFile(file);
+  assert.deepEqual(await readLegendWorkbook(file), expected);
+  await writeLegendWorkbook(file, expected);
   assert.deepEqual(await readLegendWorkbook(file), expected);
 });
 
