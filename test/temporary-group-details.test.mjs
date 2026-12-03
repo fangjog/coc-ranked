@@ -91,7 +91,7 @@ test("saved and temporary member records show both perspectives using the same g
     calls.push(path);
     if (path.endsWith("/battlelog")) return Response.json({ items: [] });
     if (path === "/v1/players/#SECOND") return Response.json({
-      name: "Defender", currentLeagueGroupTag: scope.groupTag, currentLeagueSeasonId: seasonId,
+      name: "Defender", clan: { tag: "#CLAN", name: "Village clan" }, currentLeagueGroupTag: scope.groupTag, currentLeagueSeasonId: seasonId,
       leagueTier: { id: 105000035, name: "Legend League II", iconUrls: { small: "https://api-assets.clashofclans.com/leagues/72/fixture.png" } },
     });
     assert.equal(path, `/v1/leaguegroup/${scope.groupTag}/${seasonId}`);
@@ -103,6 +103,9 @@ test("saved and temporary member records show both perspectives using the same g
     });
   } };
   const { raw } = await collectData({ playerTag: scope.playerTag, token }, options);
+  assert.equal(raw.profile.playerTag, scope.playerTag);
+  assert.equal(raw.profile.clanTag, "#CLAN");
+  assert.equal(raw.profile.clanName, "Village clan");
   assert.equal(calls.length, 1 + roster.length);
   calls.length = 0;
   const temporary = createTemporaryGroupService({ now: () => now, collect: (input) => fetchTemporaryGroupDetails(input, options) });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatShortTime } from "./battle-time.mjs";
+import { ClanLink, usePlayerClans } from "./PlayerClan.jsx";
 import "./saved-villages.css";
 
 const developerKeyAddress = "developer.clashofclans.com/#/new-key";
@@ -101,13 +102,14 @@ function DeveloperKeyHelp({ busy, lookupQueue }) {
   );
 }
 
-export default function AccountPanel({ accounts, busy, onSelect, onSaveAccount, onRemoveAccount, onSaveDeveloperToken,
+export default function AccountPanel({ accounts, busy, visible = true, onSelect, onSaveAccount, onRemoveAccount, onSaveDeveloperToken,
   onSample, history = [], onLookupPlayer }) {
   const [editor, setEditor] = useState(null);
   const [allRecent, setAllRecent] = useState(false);
   const ipLookupQueue = useRef(Promise.resolve());
   const savedTags = new Set(accounts.accounts.map((account) => account.tag));
   const recent = allRecent ? history : history.slice(0, 5);
+  const clans = usePlayerClans(visible ? [...savedTags, ...recent.map(row => row.playerTag)] : []);
 
   function editAccount(account, prefill) {
     setEditor({ type: "account", tag: account?.tag || prefill?.playerTag || "",
@@ -213,12 +215,14 @@ export default function AccountPanel({ accounts, busy, onSelect, onSaveAccount, 
         {accounts.accounts.map((account) => {
           const current = account.tag === accounts.selectedTag;
           return <li key={account.tag}>
-            <button className="village-open" type="button" disabled={busy} onClick={() => onSelect(account.tag)}>
-              <span className="village-identity"><strong>{account.name || account.tag}</strong>
-                {account.name && account.name !== account.tag && <small>{account.tag}</small>}</span>
-              {current && <span className="current-village-label">当前</span>}
-              {account.clanTag && <small>部落 {account.clanTag}</small>}
-            </button>
+            <div className="village-links">
+              <button className="village-open" type="button" disabled={busy} onClick={() => onSelect(account.tag)}>
+                <span className="village-identity"><strong>{account.name || account.tag}</strong>
+                  {account.name && account.name !== account.tag && <small>{account.tag}</small>}</span>
+                {current && <span className="current-village-label">当前</span>}
+              </button>
+              <ClanLink clan={clans[account.tag] ?? account} showEmpty={Boolean(clans[account.tag])}/>
+            </div>
             <button type="button" className="village-edit" disabled={busy} onClick={() => editAccount(account)}
               aria-label={`编辑村庄 ${account.name || account.tag}`}>编辑</button>
           </li>;
@@ -232,11 +236,14 @@ export default function AccountPanel({ accounts, busy, onSelect, onSaveAccount, 
         <ul className="village-list">{recent.map((entry) => {
           const saved = savedTags.has(entry.playerTag);
           return <li key={entry.playerTag}>
-            <button type="button" className="village-open" disabled={busy || (!saved && !accounts.hasDeveloperToken)}
-              onClick={() => saved ? onSelect(entry.playerTag) : onLookupPlayer(entry.playerTag)}>
-              <span className="village-identity"><strong>{entry.playerName || entry.playerTag}</strong>
-                {entry.playerName && entry.playerName !== entry.playerTag && <small>{entry.playerTag}</small>}</span>
-            </button>
+            <div className="village-links">
+              <button type="button" className="village-open" disabled={busy || (!saved && !accounts.hasDeveloperToken)}
+                onClick={() => saved ? onSelect(entry.playerTag) : onLookupPlayer(entry.playerTag)}>
+                <span className="village-identity"><strong>{entry.playerName || entry.playerTag}</strong>
+                  {entry.playerName && entry.playerName !== entry.playerTag && <small>{entry.playerTag}</small>}</span>
+              </button>
+              <ClanLink clan={clans[entry.playerTag] ?? entry} showEmpty={Boolean(clans[entry.playerTag])}/>
+            </div>
             {entry.lastQueriedAt && <time dateTime={entry.lastQueriedAt}>{formatShortTime(entry.lastQueriedAt)}</time>}
             {!saved && <button className="village-save" type="button" disabled={busy}
               onClick={() => editAccount(null, entry)}>加入常用</button>}

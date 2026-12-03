@@ -5,6 +5,7 @@ import PlayerStrategyStats from "./PlayerStrategyStats.jsx";
 import { formatTime } from "./battle-time.mjs";
 import { weeklyStanding } from "./weekly-standing.mjs";
 import { directPlayerTag, matchingVillages, searchText } from "./village-search.mjs";
+import { ClanLink, ReportClan, usePlayerClans } from "./PlayerClan.jsx";
 import { LeagueBadge, scoreText, Trophy } from "./Standings.jsx";
 import "./temporary-player.css";
 
@@ -73,7 +74,7 @@ function PlayerProfile({ result, onOpenLegend, details }) {
             <span>{battleViews.playerTag}</span>
             {leagueTier ? <LeagueBadge tier={leagueTier} /> : <span>段位未返回</span>}
             {Number.isSafeInteger(profile?.townHallLevel) && profile.townHallLevel > 0 && <span>{profile.townHallLevel} 本</span>}
-            {profile?.clanName && <span>{profile.clanName}</span>}
+            <ReportClan playerTag={battleViews.playerTag} profile={profile} groupSnapshot={Boolean(groupReport)}/>
           </p>
         </div>
         <div className="legend-player-ranking">
@@ -401,6 +402,20 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
   const pages = Math.ceil(choices.length / searchPageSize);
   const currentPage = Math.min(page, Math.max(0, pages - 1));
   const visibleChoices = choices.slice(currentPage * searchPageSize, (currentPage + 1) * searchPageSize);
+  const visibleTags = query ? visibleChoices.map(row => row.playerTag) :
+    [...visibleHistory.map(row => row.playerTag), ...visibleSaved.map(account => account.tag)];
+  const clans = usePlayerClans(showHistory ? visibleTags : []);
+  const clanHints = useMemo(() => {
+    const hints = new Map();
+    for (const row of [...saved, ...history, ...boardRows]) {
+      if (row.clanTag || row.clanName) hints.set(row.playerTag ?? row.tag, row);
+    }
+    return hints;
+  }, [saved, history, boardRows]);
+
+  function resultClan(tag) {
+    return <ClanLink clan={clans[tag] ?? clanHints.get(tag)} showEmpty={Boolean(clans[tag])} beforeOpen={closeHistory}/>;
+  }
 
   useEffect(() => {
     if (!showHistory || !query || !searchArchive) return;
@@ -511,6 +526,7 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
                 {playerName && playerName !== playerTag && <span className="legend-query-history-name" title={playerName}>{playerName}</span>}
                 <span className="legend-query-history-tag">{playerTag}</span>
               </button>
+              {resultClan(playerTag)}
             </li>)}
           </ul></>}
           {!query && history.length > 5 && <div className="legend-query-history-footer">
@@ -523,13 +539,14 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
                 {a.name && a.name !== a.tag && <span className="legend-query-history-name">{a.name}</span>}
                 <span className="legend-query-history-tag">{a.tag}</span>
               </button>
+              {resultClan(a.tag)}
             </li>)}</ul></>}
           {visibleChoices.length > 0 && <>
             <ul className="legend-query-history-list" aria-label="匹配的玩家">{visibleChoices.map(row =>
               <li key={row.playerTag}><button type="button" disabled={!live && !row.saved} onClick={() => openChoice(row)}>
                 <span className="legend-query-history-name" title={row.playerName}>{row.rank ? "#" + row.rank + " " : ""}{row.playerName}</span>
                 <span className="legend-query-history-tag">{row.playerTag}</span>
-              </button></li>)}</ul>
+              </button>{resultClan(row.playerTag)}</li>)}</ul>
             {pages > 1 && <div className="legend-query-history-footer">
               <button type="button" className="text-button" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>上一页</button>
               <span>{currentPage + 1} / {pages}</span>

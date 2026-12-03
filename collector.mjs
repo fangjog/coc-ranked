@@ -228,7 +228,7 @@ function clientError(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
-function normalizeTag(value) {
+export function normalizeTag(value) {
   const tag = typeof value === 'string' ? value.trim().toUpperCase().replace(/^#/, '') : '';
   return /^[A-Z0-9]{2,20}$/.test(tag) ? `#${tag}` : '';
 }
@@ -1276,6 +1276,7 @@ export async function fetchRankedReport({
   return {
     ...league,
     source: 'api',
+    ...(livePersonal && { profile: villageProfile(playerTag, player) }),
     leagueTier: await leagueTier,
     attacks,
     standings,
@@ -1410,6 +1411,41 @@ export async function fetchLegendLocations(
     countries.set(id, { id, name, countryCode: /^[A-Z]{2}$/.test(suppliedCode) && suppliedCode.length === 2 ? suppliedCode : '' });
   }
   return [...countries.values()];
+}
+
+export async function fetchClan({ clanTag, token } = {}, { fetchImpl = globalThis.fetch } = {}) {
+  const tag = normalizeTag(clanTag);
+  if (!tag) throw clientError(400, '请输入有效的部落标签。');
+  const request = apiRequest(requiredApiToken(token), fetchImpl, 0);
+  let data;
+  try {
+    data = await request(`/clans/${encodeURIComponent(tag)}`);
+  } catch (error) {
+    if (error.status === 404) throw clientError(404, '未找到该部落，请检查部落标签。');
+    if (error.status === 400) throw clientError(400, '官方 API 拒绝了这个部落标签。');
+    throw error;
+  }
+  if (normalizeTag(data.tag) !== tag || !Array.isArray(data.memberList)) {
+    throw clientError(502, '官方 API 未返回完整的部落资料。');
+  }
+
+  const text = value => typeof value === 'string' ? value.trim() : '';
+  const membersByTag = new Map();
+  for (const member of data.memberList) {
+    const memberTag = normalizeTag(member?.tag);
+    if (!memberTag || membersByTag.has(memberTag)) continue;
+    membersByTag.set(memberTag, {
+      tag: memberTag, name: text(member.name) || memberTag, role: text(member.role),
+      rank: nonnegativeInteger(member.clanRank) || null, trophies: nonnegativeInteger(member.trophies),
+      townHallLevel: nonnegativeInteger(member.townHallLevel) || null,
+    });
+  }
+  return {
+    tag, name: text(data.name) || tag, description: text(data.description),
+    level: nonnegativeInteger(data.clanLevel) || null, members: nonnegativeInteger(data.members),
+    points: nonnegativeInteger(data.clanPoints), location: text(data.location?.name), warLeague: text(data.warLeague?.name),
+    memberList: [...membersByTag.values()].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)),
+  };
 }
 
 function currentCompetitiveMode(logs, start, now) {
@@ -1716,10 +1752,10 @@ async function currentPersonalReport(request, playerTag, player, now) {
   };
 }
 
-async function personalReportFromProfile(request, playerTag, player, now, { skipWeeklyGroup = false } = {}) {
+function villageProfile(playerTag, player) {
   const playerName = typeof player.name === 'string' ? player.name.trim() : '';
   const clanName = typeof player.clan?.name === 'string' ? player.clan.name.trim() : '';
-  const profile = {
+  return {
     playerTag,
     playerName: playerName || playerTag,
     townHallLevel: nonnegativeInteger(player.townHallLevel) || null,
@@ -1728,6 +1764,19 @@ async function personalReportFromProfile(request, playerTag, player, now, { skip
     clanTag: normalizeTag(player.clan?.tag),
     currentGroupTag: normalizeTag(player.currentLeagueGroupTag),
   };
+}
+
+export function createPlayerClanLookup(token, { fetchImpl = globalThis.fetch, requestIntervalMs = 100 } = {}) {
+  const request = apiRequest(requiredApiToken(token), fetchImpl, requestIntervalMs);
+  return async (playerTag) => {
+    const player = await request(playerPath(playerTag), { maxAttempts: 1, timeoutMs: 4_000 });
+    if (normalizeTag(player.tag) !== playerTag) throw clientError(502, '官方 API 未返回所查询的村庄。');
+    return villageProfile(playerTag, player);
+  };
+}
+
+async function personalReportFromProfile(request, playerTag, player, now, { skipWeeklyGroup = false } = {}) {
+  const profile = villageProfile(playerTag, player);
   const leagueTier = player.leagueTier?.id === firstLeagueTierId
     ? { id: firstLeagueTierId, name: '未进入联赛', iconUrl: null, attackLimit: null }
     : leagueTierInfo(player.leagueTier);

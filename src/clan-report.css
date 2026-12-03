@@ -1,0 +1,28 @@
+.clan-report { container-type: inline-size; }
+.clan-overview {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.clan-overview p { white-space: pre-line; overflow-wrap: anywhere; margin: 0 0 16px; line-height: 1.55; }
+.clan-overview dl { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 0; }
+.clan-overview dt { font-size: 13px; color: var(--muted); }
+.clan-overview dd { margin: 3px 0 0; font-weight: 650; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.clan-report > h3 { margin: 20px 0 10px; }
+.clan-error { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.clan-members thead th { padding-block: 9px; }
+.clan-members th:nth-child(2), .clan-members .clan-role { text-align: left; }
+.clan-rank-col { width: 60px; }
+.clan-role-col { width: 18%; }
+.clan-town-col, .clan-cups-col { width: 14%; }
+.clan-members tbody .clan-role-inline { display: none; }
+.clan-members .legend-player-button { white-space: normal; overflow-wrap: anywhere; }
+@container (max-width: 520px) {
+  .clan-overview dl { gap: 10px 22px; }
+  .clan-role-col, .clan-members .clan-role { display: none; }
+  .clan-members tbody .clan-role-inline:not(:empty) { display: block; }
+  .clan-rank-col { width: 42px; }
+  .clan-town-col { width: 58px; }
+  .clan-cups-col { width: 62px; }
+}

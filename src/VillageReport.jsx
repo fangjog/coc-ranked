@@ -8,6 +8,7 @@ import PlayerStrategyStats from "./PlayerStrategyStats.jsx";
 import Standings from "./Standings.jsx";
 import { formatTime } from "./battle-time.mjs";
 import { themeColor } from "./theme.mjs";
+import { ReportClan } from "./PlayerClan.jsx";
 
 const labels = { meta: "小组流派", standings: "排位排名", records: "玩家记录", equipment: "装备筛选", attacks: "进攻", defenses: "防守", history: "个人历史" };
 
@@ -65,7 +66,8 @@ export default function VillageReport({ entry, busy, run, onOpenLegend, onLookup
     {profile ?? <header className="village-heading"><div>
       <h2>{name || battles?.playerName || tag || "示例村庄"}</h2>
       <div className="village-meta">{tag || battles?.playerTag}{sample ? " · 示例数据" : null}
-        {entry.kind === "saved" && report && !sample && !statusText && fetchedAt && <> · 查询于 <time dateTime={fetchedAt}>{formatTime(fetchedAt)}</time></>}</div>
+        {entry.kind === "saved" && report && !sample && !statusText && fetchedAt && <> · 查询于 <time dateTime={fetchedAt}>{formatTime(fetchedAt)}</time></>}
+        {entry.kind === "saved" && report && !personal && <ReportClan playerTag={tag} profile={raw.profile}/>}</div>
     </div><div className="export-actions">
       {report && run && <button type="button" disabled={busy} onClick={() => run("正在保存 Excel…", () => window.cocApp.downloadWorkbook(raw), "已保存 Excel。")}>导出 Excel</button>}
       {report && run && tab === "meta" && <button type="button" disabled={busy} onClick={() => run("正在生成图片…", saveImage, "已保存 PNG。")}>保存图片</button>}

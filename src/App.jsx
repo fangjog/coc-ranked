@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import AccountPanel from "./AccountPanel.jsx";
+import ClanReport from "./ClanReport.jsx";
+import { ClanNavigation } from "./PlayerClan.jsx";
 import LegendLeaderboard from "./LegendLeaderboard.jsx";
 import LegendSampleHistory from "./LegendSampleHistory.jsx";
 import ReportDialog from "./ReportDialog.jsx";
@@ -135,6 +137,24 @@ export default function App() {
     startNavigation();
     setEntries([]);
   }
+  async function loadClan(entry) {
+    try {
+      const result = await window.cocApp.fetchClan(entry.tag);
+      setEntries(list => list.map(frame => frame.id === entry.id ? { ...frame, result, name: result.name, loading: false, error: "" } : frame));
+    } catch (error) {
+      setEntries(list => list.map(frame => frame.id === entry.id ? { ...frame, loading: false, error: errorMessage(error) } : frame));
+    }
+  }
+  function openClan(tag, name) {
+    startNavigation();
+    const entry = newEntry({ kind: "clan", tag, name, loading: true });
+    setEntries(list => [...list, entry]);
+    void loadClan(entry);
+  }
+  function retryClan(entry) {
+    setEntries(list => list.map(frame => frame.id === entry.id ? { ...frame, loading: true, error: "" } : frame));
+    void loadClan(entry);
+  }
   function openPlayer(tag, group, origin) {
     const source = group && entries.findLast(entry => entry.kind === "saved" && entry.tag === group.reportOwnerTag &&
       entry.payload?.fetchedAt === group.fetchedAt && entry.payload.raw?.groupTag === group.groupTag &&
@@ -242,7 +262,7 @@ export default function App() {
     onLookupPlayer={openPlayer} onSelectSaved={openSaved} onManageVillages={() => choosePage("villages")} />;
   const status = <Feedback busy={busy} feedback={feedback}/>;
   const selectedStanding = globalStanding?.tag === accounts.selectedTag ? globalStanding : null;
-  return <main className="page workspace">
+  return <ClanNavigation.Provider value={{ openClan: canLookup ? openClan : undefined, tokenRevision }}><main className="page workspace">
     <header className="workspace-header">
       <h1>coc查询工具</h1>
       <nav className="workspace-nav" aria-label="主导航">
@@ -255,7 +275,7 @@ export default function App() {
     {!top && status}
     <div className="workspace-content">
       {page === "history" && <LegendSampleHistory key={historyLaunch} syncIfEmpty={syncHistoryIfEmpty} onLookupPlayer={canLookup ? openPlayer : undefined}/>}
-      {page === "villages" && <AccountPanel accounts={accounts} busy={accountLoading || !!busy}
+      {page === "villages" && <AccountPanel accounts={accounts} busy={accountLoading || !!busy} visible={!top}
         onSelect={openSaved} onSaveAccount={saveAccount} onRemoveAccount={removeAccount} onSaveDeveloperToken={saveDeveloperToken}
         history={lookup.history} onLookupPlayer={openPlayer} onSample={openSample}/>}
       {["global","regional"].map(scope => {
@@ -270,7 +290,8 @@ export default function App() {
     </div>
     <footer className="workspace-footer"><UpdatePanel busy={!!busy}/></footer>
     <ReportDialog entries={entries} onBack={back} onClose={closeDialog} search={top && search} feedback={top && status}>
-      {entry => entry.kind === "player" ? <TemporaryPlayer lookup={{ result: entry.result }} origin={entry.origin} source={entry.source}
+      {entry => entry.kind === "clan" ? <ClanReport entry={entry} onRetry={() => retryClan(entry)} onLookupPlayer={canLookup ? openPlayer : undefined}/> :
+        entry.kind === "player" ? <TemporaryPlayer lookup={{ result: entry.result }} origin={entry.origin} source={entry.source}
         onLookupPlayer={canLookup ? openPlayer : undefined} onSnapshotPlayer={openPlayer}
         onOpenLegend={canLookup ? () => choosePage("global") : undefined}/> :
         <VillageReport entry={entry} busy={!!busy} run={run} onManage={canLookup ? undefined : () => choosePage("villages")} onOpenLegend={() => choosePage("global")}
@@ -279,5 +300,5 @@ export default function App() {
             key={entry.payload.fetchedAt} raw={entry.payload.raw} fetchedAt={entry.payload.fetchedAt} personalHistory={entry.payload.personalHistory}
             enabled={canLookup && !entry.notice} onLookupPlayer={canLookup ? openPlayer : undefined} onOpenLegend={canLookup ? () => choosePage("global") : undefined} />}/>}
     </ReportDialog>
-  </main>;
+  </main></ClanNavigation.Provider>;
 }

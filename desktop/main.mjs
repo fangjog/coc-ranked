@@ -6,7 +6,7 @@ import { isIP } from "node:net";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getReport } from "../analytics.mjs";
-import { fetchLegendLeaderboard, fetchLegendLocations, legendBoardLocation } from "../collector.mjs";
+import { fetchClan, fetchLegendLeaderboard, fetchLegendLocations, legendBoardLocation } from "../collector.mjs";
 import { workbookBytes } from "../files.mjs";
 import { freshLegendSnapshot, legendDayNumber } from "../insights.mjs";
 import { cachedReport, collectData, collectGroupedPlayer, collectTemporaryPlayer, createTemporaryGroupService, developerPortal, getPublicIp, sampleReport } from "./service.mjs";
@@ -17,6 +17,7 @@ import { createReportSources } from "./report-sources.mjs";
 import { createLegendMetricsService } from "./legend-metrics.mjs";
 import { createLegendSnapshots } from "./legend-snapshots.mjs";
 import { createLegendHistoryReader } from "./legend-history-reader.mjs";
+import { createPlayerClans } from "./player-clans.mjs";
 import { downloadLegendHistory } from "../legend-sample-github.mjs";
 import { getLegendCollectionStatus } from "../legend-sample-collection.mjs";
 import { createLaunchIntent, previewDirectories } from "./preview-launch.mjs";
@@ -115,6 +116,8 @@ function createWindow(database, storageWarnings) {
     if (nativeTheme.themeSource !== preference) nativeTheme.themeSource = preference;
   });
   const accountStore = createAccountStore(database, safeStorage);
+  const playerClans = createPlayerClans(database);
+  window.once("closed", playerClans.reset);
   const defenseNotes = createDefenseNoteStore(database.db);
   function newCacheGeneration() {
     const generation = randomUUID();
@@ -186,6 +189,11 @@ function createWindow(database, storageWarnings) {
   const legendBoards = new Map();
   let legendTokenRevision = 0;
   const reportSources = createReportSources(database.reports.load);
+  bind(window, "coc:player-clans", tags => {
+    let token;
+    try { token = accountStore.getDeveloperToken(); } catch { /* Cached membership remains available offline. */ }
+    return playerClans.list(tags, token, Array.from(legendBoards.values(), state => state.data).filter(Boolean));
+  });
   async function savedDeveloperToken() {
     const token = await accountStore.getDeveloperToken();
     if (!token) throw new Error("请先保存 Supercell 开发者 API 令牌。");
@@ -267,6 +275,7 @@ function createWindow(database, storageWarnings) {
   bind(window, "coc:remove-account", accountStore.removeAccount);
   bind(window, "coc:save-developer-token", async (value) => {
     const saved = await accountStore.saveDeveloperToken(value);
+    playerClans.reset();
     legendTokenRevision += 1;
     legendBoards.clear();
     const generation = newCacheGeneration();
@@ -292,6 +301,7 @@ function createWindow(database, storageWarnings) {
   bind(window, "coc:collect", async (input) => {
     const revision = legendTokenRevision;
     const token = validateDeveloperToken(input?.token) || await savedDeveloperToken();
+    const profileRequestedAt = Date.now();
     const result = await collectData({ playerTag: input?.playerTag, token }, { snapshots: database.snapshots, playerHistory: database.playerHistory });
     if (revision !== legendTokenRevision) throw new Error("开发者令牌已更新，请重新打开村庄战报。");
     let fetchedAt = new Date().toISOString();
@@ -301,6 +311,7 @@ function createWindow(database, storageWarnings) {
       if (playerTag) {
         fetchedAt = database.reports.save(playerTag, result.raw, fetchedAt);
         persisted = true;
+        playerClans.remember(result.raw.profile, profileRequestedAt);
       }
     } catch (error) {
       console.warn(`Could not save the latest report: ${error?.message}`);
@@ -330,6 +341,12 @@ function createWindow(database, storageWarnings) {
     database.setMeta("legend_region_list", JSON.stringify({ day, locations }));
     return locations;
   });
+  bind(window, "coc:clan", async clanTag => {
+    const revision = legendTokenRevision;
+    const clan = await fetchClan({ clanTag, token: await savedDeveloperToken() });
+    if (revision !== legendTokenRevision) throw new Error("开发者令牌已更新，请重新打开部落资料。");
+    return clan;
+  });
   bind(window, "coc:temporary-query-history", database.temporaryQueries.list);
   bind(window, "coc:temporary-group-details", async (input) => {
     const revision = legendTokenRevision;
@@ -344,6 +361,7 @@ function createWindow(database, storageWarnings) {
       temporaryGroups.forget(savedReportTag(input?.playerTag));
       const revision = legendTokenRevision;
       const token = await savedDeveloperToken();
+      const profileRequestedAt = Date.now();
       const result = await collectTemporaryPlayer({ token, playerTag: input?.playerTag }, {
         playerHistory: database.playerHistory,
       });
@@ -353,6 +371,7 @@ function createWindow(database, storageWarnings) {
       }
       try {
         database.temporaryQueries.record({ playerTag, playerName, lastQueriedAt: result.fetchedAt });
+        playerClans.remember(result.profile, profileRequestedAt);
       } catch {
         console.warn("Could not save the temporary village query.");
       }

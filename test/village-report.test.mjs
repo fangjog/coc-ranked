@@ -24,7 +24,9 @@ test("village navigation follows the ranked mode at both saved and search entry 
   t.after(() => vite.close());
   const { default: TemporaryPlayer, SavedPlayerHistory } = await vite.ssrLoadModule("/src/TemporaryPlayer.jsx");
   const { default: VillageReport } = await vite.ssrLoadModule("/src/VillageReport.jsx");
-  const render = (Component, props) => renderToStaticMarkup(createElement(Component, props));
+  const { ClanNavigation } = await vite.ssrLoadModule("/src/PlayerClan.jsx");
+  const render = (Component, props) => renderToStaticMarkup(createElement(ClanNavigation.Provider,
+    { value: { openClan: () => {} } }, createElement(Component, props)));
   const tabLabels = html => [...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map(match => match[1]);
   const saved = sampleReport();
   const { battleViews, groupTag, week, standings } = saved.raw;
@@ -69,5 +71,14 @@ test("village navigation follows the ranked mode at both saved and search entry 
   }
   for (const html of personalViews({ ...legend, battleViews: { ...legend.battleViews, currentLegendRank: 11476 } })) {
     assert.match(html, /当前全球排名<\/dt><dd>第 11,476 名/);
+  }
+  const profile = { playerTag: tag, clanTag: "#P22", clanName: "云海" };
+  const savedGroup = render(VillageReport, { entry: { kind: "saved", tag,
+    payload: { ...saved, raw: { ...saved.raw, profile } } } });
+  for (const html of [...personalViews({ ...legend, profile }), savedGroup]) {
+    assert.equal((html.match(/aria-label="查看部落 云海"/g) ?? []).length, 1);
+  }
+  for (const html of personalViews({ ...legend, profile: { ...profile, clanName: "", clanTag: "" } })) {
+    assert.doesNotMatch(html, /aria-label="查看部落 /);
   }
 });

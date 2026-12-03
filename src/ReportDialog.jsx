@@ -35,7 +35,7 @@ export default function ReportDialog({ entries, onBack, onClose, search, feedbac
   function backFromTop() {
     onBack(handlers.current.get(top?.id));
   }
-  return <dialog ref={dialog} className="report-dialog" aria-label="村庄战报" onCancel={e => { e.preventDefault(); backFromTop(); }}>
+  return <dialog ref={dialog} className="report-dialog" aria-label={top?.kind === "clan" ? "部落资料" : "村庄战报"} onCancel={e => { e.preventDefault(); backFromTop(); }}>
     <header className="drill-header">
       <button type="button" ref={back} onClick={backFromTop} className="back-button">← 返回</button>
       <span className="drill-current">{top?.name || top?.tag}</span>
