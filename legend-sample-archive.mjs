@@ -19,6 +19,7 @@ const firstRow = 'legend-sample';
 const headerCache = new Map();
 const rosterCache = new Map();
 const baselineCache = new Map();
+let nameIndex;
 let rangeCache;
 let rangeQueue = Promise.resolve();
 
@@ -572,6 +573,57 @@ export async function listLatestPlayers(directory, { minPlayers = 1, throughDate
     if (rows.length >= minPlayers) return { date, players: rows };
   }
   return { date: null, players: [] };
+}
+
+async function archivedPlayerNames(directory) {
+  const summaries = await listLegendSamples(directory);
+  const paths = summaries.filter(entry => entry.fileName).reverse().map(entry => join(directory, entry.fileName));
+  const fingerprints = paths.map(path => path + '|' + headerCache.get(path).fingerprint);
+  const previous = nameIndex;
+  const canAppend = previous?.directory === directory &&
+    previous.fingerprints.every((fingerprint, i) => fingerprint === fingerprints[i]);
+  if (canAppend && previous.fingerprints.length === fingerprints.length) return previous.players;
+
+  // A new day only adds its roster. Replaced or removed packages require a rebuild.
+  const players = (async () => {
+    const names = canAppend ? new Map(await previous.players) : new Map();
+    for (const path of paths.slice(canAppend ? previous.fingerprints.length : 0)) {
+      await readPackage(path, (type, [tag, observedAt, name]) => {
+        if (type === 'b') return false;
+        const current = names.get(tag);
+        const playerName = name?.trim() || tag;
+        if (!current || (playerName !== tag && (current.playerName === tag || observedAt >= current.observedAt))) {
+          names.set(tag, { playerName, searchName: playerName.normalize('NFKC').toUpperCase(), observedAt });
+        }
+      });
+    }
+    return names;
+  })();
+  const index = { directory, fingerprints, players };
+  nameIndex = index;
+  try { return await players; }
+  catch (error) {
+    if (nameIndex === index) nameIndex = undefined;
+    throw error;
+  }
+}
+
+export async function searchArchivedPlayers(directory, query) {
+  if (typeof query !== 'string' || query.length > 64) return [];
+  const input = query.normalize('NFKC').trim().toUpperCase();
+  const tagOnly = input.startsWith('#');
+  const term = tagOnly ? input.slice(1).trim() : input;
+  if (!term) return [];
+  const matches = [];
+  for (const [playerTag, { playerName, searchName }] of await archivedPlayerNames(directory)) {
+    const tag = playerTag.slice(1);
+    const name = tagOnly ? '' : searchName;
+    if (!name.includes(term) && !tag.includes(term)) continue;
+    const order = name === term || tag === term ? 0 : name.startsWith(term) || tag.startsWith(term) ? 1 : 2;
+    matches.push({ playerTag, playerName, order });
+  }
+  matches.sort((a,b) => a.order - b.order || a.playerName.localeCompare(b.playerName) || a.playerTag.localeCompare(b.playerTag));
+  return matches.slice(0, 50).map(({ playerTag, playerName }) => ({ playerTag, playerName }));
 }
 
 export async function readLegendPlayerDay(directory, date, tag, summaries) {

@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import BattleLog, { BattleDirections, battleDirections as directions } from "./BattleLog.jsx";
 import VillageReport from "./VillageReport.jsx";
 import PlayerStrategyStats from "./PlayerStrategyStats.jsx";
 import { formatTime } from "./battle-time.mjs";
 import { weeklyStanding } from "./weekly-standing.mjs";
+import { directPlayerTag, matchingVillages, searchText } from "./village-search.mjs";
 import { LeagueBadge, scoreText, Trophy } from "./Standings.jsx";
 import "./temporary-player.css";
 
@@ -60,8 +61,7 @@ function PlayerProfile({ result, onOpenLegend, details }) {
   const weeklyRow = hasWeeklyRanking ? board.rows.find(({ playerTag }) => playerTag === battleViews.playerTag) : null;
   const rank = legend ? battleViews.currentLegendRank : groupReport ? battleViews.standing?.rank : weeklyRow?.rank;
   const hasRank = Number.isSafeInteger(rank) && rank > 0;
-  const outsideTop200 = legend && battleViews.currentLegendRankStatus === "outside-top-200";
-  const missingRank = outsideTop200 ? "未进前 200" : legend ? "暂未获取" : "—";
+  const showRank = hasRank || !legend || battleViews.currentLegendRankStatus !== "outside-top-200";
   const trophies = legend ? battleViews.currentLegendTrophies : weeklyRow?.trophies ?? profile?.trophies;
   const trophyLabel = legend ? "当前传奇杯" : Number.isFinite(weeklyRow?.trophies) ? "本周总杯数" : "当前奖杯";
   const unavailable = !legend && !groupReport && !hasWeeklyRanking;
@@ -79,12 +79,10 @@ function PlayerProfile({ result, onOpenLegend, details }) {
         <div className="legend-player-ranking">
           <dl>
             <div><dt>榜单</dt><dd>{legend ? "传奇 I 全球榜" : "周排位小组"}</dd></div>
-            <div>
+            {showRank && <div>
               <dt>{legend ? "当前全球排名" : "本周小组排名"}</dt>
-              <dd title={outsideTop200 ? "已核对官方全球前 200 名，个人资料未返回具体名次" : undefined}>
-                {hasRank ? `第 ${scoreText(rank)} 名` : missingRank}
-              </dd>
-            </div>
+              <dd>{hasRank ? `第 ${scoreText(rank)} 名` : legend ? "暂未获取" : "—"}</dd>
+            </div>}
             {!groupReport && <div><dt>{trophyLabel}</dt><dd>{scoreText(trophies)}</dd></div>}
           </dl>
           {legend && onOpenLegend && <button type="button" onClick={onOpenLegend}>查看全球榜</button>}
@@ -343,7 +341,7 @@ export function useTemporaryPlayerLookup({ enabled, tokenRevision }) {
   }, [requestEnabled, request, revision]);
 
   function editTag(value) {
-    setTag(tagWithoutPrefix(value));
+    setTag(value);
     setValidation("");
     if ((waiting || currentReply?.error) && normalizeTag(value) !== request?.playerTag) {
       setRequest(null);
@@ -359,7 +357,7 @@ export function useTemporaryPlayerLookup({ enabled, tokenRevision }) {
       return false;
     }
     setValidation("");
-    setTag(tagWithoutPrefix(playerTag));
+    setTag(playerTag);
     setReply(null);
     setRequest(group ? { playerTag, group } : { playerTag });
     return true;
@@ -384,42 +382,45 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
   const [historyOpen, setHistoryOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [filtering, setFiltering] = useState(false);
-  const [boardPage, setBoardPage] = useState(0);
+  const [page, setPage] = useState(0);
+  const [archive, setArchive] = useState(null);
+  const [submitted, setSubmitted] = useState(false);
   const { tag, editTag, waiting, validation, error, history = [] } = lookup;
   const message = validation || error;
   const live = accounts?.hasDeveloperToken ?? true;
-  const query = filtering ? tag.trim().toUpperCase() : "";
+  const query = filtering ? searchText(tag) : "";
   const showHistory = historyOpen && !disabled && !waiting;
-  const matches = (name, playerTag) => !query || [name, playerTag].some(value => value?.toUpperCase().includes(query));
-  const saved = (accounts?.accounts ?? []).filter(({ name, tag: key }) => matches(name, key));
-  const matchingHistory = history.filter(({ playerName, playerTag }) => matches(playerName, playerTag));
-  const visibleHistory = expanded ? matchingHistory : matchingHistory.slice(0, 5);
+  const saved = accounts?.accounts ?? noBoardRows;
+  const visibleHistory = expanded ? history : history.slice(0, 5);
   const visibleSaved = saved.filter(({ tag: key }) => !visibleHistory.some(({ playerTag }) => playerTag === key));
-  const boardMatches = useMemo(() => {
-    if (!showHistory || !query) return [];
-    const exact = [], partial = [];
-    const seen = new Set();
-    for (const row of boardRows) {
-      const key = normalizeTag(row.playerTag);
-      if (!key || seen.has(key)) continue;
-      const name = row.playerName?.trim().toUpperCase() ?? "";
-      if (!name.includes(query) && !key.includes(query)) continue;
-      seen.add(key);
-      (name === query || key === normalizeTag(query) ? exact : partial).push(row);
-    }
-    return exact.concat(partial);
-  }, [boardRows, query, showHistory]);
-  const shownTags = new Set([...visibleSaved.map(a => normalizeTag(a.tag)), ...visibleHistory.map(a => normalizeTag(a.playerTag))]);
-  const boardChoices = boardMatches.filter(row => !shownTags.has(normalizeTag(row.playerTag)));
-  const boardPages = Math.ceil(boardChoices.length / searchPageSize);
-  const currentBoardPage = Math.min(boardPage, Math.max(0, boardPages - 1));
-  const visibleBoard = boardChoices.slice(currentBoardPage * searchPageSize, (currentBoardPage + 1) * searchPageSize);
+  const archiveRows = archive?.query === query ? archive.rows : noBoardRows;
+  const searchArchive = globalThis.window?.cocApp?.searchArchivedPlayers;
+  const loadingNames = Boolean(searchArchive && query && archive?.query !== query);
+  const choices = useMemo(() => matchingVillages(query, saved, history, boardRows, archiveRows),
+    [query, saved, history, boardRows, archiveRows]);
+  const pages = Math.ceil(choices.length / searchPageSize);
+  const currentPage = Math.min(page, Math.max(0, pages - 1));
+  const visibleChoices = choices.slice(currentPage * searchPageSize, (currentPage + 1) * searchPageSize);
+
+  useEffect(() => {
+    if (!showHistory || !query || !searchArchive) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      let rows = [];
+      let failed = false;
+      try { rows = await searchArchive(query); } catch { failed = true; }
+      if (active) setArchive({ query, rows, failed });
+    }, 150);
+    return () => { active = false; clearTimeout(timer); };
+  }, [showHistory, query, searchArchive]);
 
   function closeHistory() {
     setHistoryOpen(false);
     setExpanded(false);
     setFiltering(false);
-    setBoardPage(0);
+    setPage(0);
+    setSubmitted(false);
+    setArchive(null);
   }
 
   useEffect(() => {
@@ -439,35 +440,32 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
     else onManageVillages?.();
   }
 
+  function openChoice(row) {
+    submit(row.playerTag, row.saved ? row.playerTag : undefined);
+  }
+
+  const resolveName = useEffectEvent(() => {
+    const exactTag = choices.find(row => row.playerTag === normalizeTag(tag));
+    if (exactTag) return openChoice(exactTag);
+    const exactNames = choices.filter(row => searchText(row.playerName) === query);
+    if (exactNames.length === 1) return openChoice(exactNames[0]);
+    if (!choices.length && directPlayerTag(tag)) submit(directPlayerTag(tag));
+  });
+  useEffect(() => {
+    if (!submitted || !showHistory || loadingNames || !query) return;
+    setSubmitted(false);
+    resolveName();
+  }, [submitted, showHistory, loadingNames, query]);
+
   function submitInput() {
-    const term = tag.trim().toUpperCase();
-    if (term) {
-      const exactTag = normalizeTag(tag);
-      const savedTag = saved.find(a => normalizeTag(a.tag) === exactTag);
-      if (exactTag && (savedTag || matchingHistory.some(row => normalizeTag(row.playerTag) === exactTag)
-        || boardMatches.some(row => normalizeTag(row.playerTag) === exactTag))) {
-        return submit(exactTag, !live && savedTag?.tag);
-      }
-      const names = new Map();
-      for (const { tag: key, name } of saved) {
-        if (name?.trim().toUpperCase() === term) names.set(normalizeTag(key), key);
-      }
-      for (const { playerTag, playerName } of [...matchingHistory, ...boardMatches]) {
-        const key = normalizeTag(playerTag);
-        if (playerName?.trim().toUpperCase() === term && !names.has(key)) names.set(key, null);
-      }
-      if (names.size === 1) {
-        const [key, savedKey] = names.entries().next().value;
-        return submit(key, savedKey);
-      }
-      if (names.size > 1 || (!exactTag && (visibleBoard.length || saved.length || matchingHistory.length))) {
-        setFiltering(true);
-        setHistoryOpen(true);
-        input.current?.focus();
-        return;
-      }
+    const direct = directPlayerTag(tag);
+    if (direct && searchText(tag).startsWith("#")) {
+      return submit(direct, saved.find(account => account.tag === direct)?.tag);
     }
-    submit(tag);
+    setHistoryOpen(true);
+    setFiltering(true);
+    setSubmitted(Boolean(tag.trim()));
+    input.current?.focus();
   }
 
   return (
@@ -477,7 +475,7 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
           if (!event.currentTarget.contains(event.relatedTarget)) closeHistory();
         }}
         onKeyDown={(event) => {
-          if (!showHistory) return;
+          if (!showHistory || event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
@@ -492,10 +490,9 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
           }
         }}>
           <label className="legend-tag-field">
-            <span className="legend-tag-prefix" aria-hidden="true">#</span>
             <input id="temporary-village-tag" ref={input} value={tag}
-              onChange={(event) => { editTag(event.target.value); setFiltering(true); setExpanded(false); setBoardPage(0); setHistoryOpen(true); }}
-              placeholder="搜索村庄" aria-label="搜索村庄名称或玩家标签" maxLength={64} disabled={disabled}
+              onChange={(event) => { editTag(event.target.value); setFiltering(true); setExpanded(false); setSubmitted(false); setPage(0); setHistoryOpen(true); }}
+              placeholder="玩家名称或 #标签" aria-label="搜索村庄名称或玩家标签" maxLength={64} disabled={disabled}
               onFocus={(event) => { setHistoryOpen(true); event.target.select(); }} onClick={() => setHistoryOpen(true)}
               autoComplete="off" spellCheck={false} aria-invalid={Boolean(validation)}
               aria-describedby={message ? feedbackId : undefined} aria-controls={showHistory ? historyId : undefined} />
@@ -506,7 +503,7 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
         {waiting && <p className="lookup-status" role="status">正在查询…</p>}
         {message && <p id={feedbackId} className="lookup-status legend-lookup-error" role="alert">{message}</p>}
         {showHistory && <section className="legend-query-history" id={historyId} aria-label="村庄搜索结果">
-          {visibleHistory.length > 0 && <><p className="legend-query-history-heading">最近查询</p>
+          {!query && visibleHistory.length > 0 && <><p className="legend-query-history-heading">最近查询</p>
           <ul className="legend-query-history-list" id={`${historyId}-entries`}>
             {visibleHistory.map(({ playerTag, playerName }) => <li key={playerTag}>
               <button type="button" disabled={!live && !saved.some(a => a.tag === playerTag)}
@@ -516,33 +513,34 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
               </button>
             </li>)}
           </ul></>}
-          {matchingHistory.length > 5 && <div className="legend-query-history-footer">
+          {!query && history.length > 5 && <div className="legend-query-history-footer">
             <button type="button" className="text-button" aria-expanded={expanded} aria-controls={`${historyId}-entries`}
               onClick={() => setExpanded(!expanded)}>{expanded ? "收起" : "展开更多"}</button>
           </div>}
-          {visibleSaved.length > 0 && <><p className="legend-query-history-heading">常用村庄</p>
+          {!query && visibleSaved.length > 0 && <><p className="legend-query-history-heading">常用村庄</p>
             <ul className="legend-query-history-list">{visibleSaved.map(a => <li key={a.tag}>
               <button type="button" onClick={() => submit(a.tag, a.tag)}>
                 {a.name && a.name !== a.tag && <span className="legend-query-history-name">{a.name}</span>}
                 <span className="legend-query-history-tag">{a.tag}</span>
               </button>
             </li>)}</ul></>}
-          {visibleBoard.length > 0 && <><p className="legend-query-history-heading">榜单玩家</p>
-            <ul className="legend-query-history-list" aria-label="匹配的榜单玩家">{visibleBoard.map(row =>
-              <li key={row.playerTag}><button type="button" disabled={!live} onClick={() => submit(row.playerTag)}>
-                <span className="legend-query-history-name" title={row.playerName}>#{row.rank} {row.playerName}</span>
+          {visibleChoices.length > 0 && <>
+            <ul className="legend-query-history-list" aria-label="匹配的玩家">{visibleChoices.map(row =>
+              <li key={row.playerTag}><button type="button" disabled={!live && !row.saved} onClick={() => openChoice(row)}>
+                <span className="legend-query-history-name" title={row.playerName}>{row.rank ? "#" + row.rank + " " : ""}{row.playerName}</span>
                 <span className="legend-query-history-tag">{row.playerTag}</span>
               </button></li>)}</ul>
-            {boardPages > 1 && <div className="legend-query-history-footer">
-              <button type="button" className="text-button" disabled={!currentBoardPage} onClick={() => setBoardPage(currentBoardPage - 1)}>上一页</button>
-              <span>{currentBoardPage + 1} / {boardPages}</span>
-              <button type="button" className="text-button" disabled={currentBoardPage + 1 === boardPages} onClick={() => setBoardPage(currentBoardPage + 1)}>下一页</button>
+            {pages > 1 && <div className="legend-query-history-footer">
+              <button type="button" className="text-button" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>上一页</button>
+              <span>{currentPage + 1} / {pages}</span>
+              <button type="button" className="text-button" disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>下一页</button>
             </div>}</>}
           {!live && <button className="lookup-settings" type="button" onClick={() => { closeHistory(); onManageVillages?.(); }}>设置 API 令牌</button>}
-          {live && !visibleSaved.length && !visibleHistory.length && !visibleBoard.length && (!query
-            ? <p className="legend-query-history-empty">暂无查询记录</p>
-            : normalizeTag(tag) ? <button className="lookup-settings" type="button" onClick={() => submit(tag)}>查询 {normalizeTag(tag)}</button>
-              : <p className="legend-query-history-empty">无匹配村庄</p>)}
+          {live && !query && !visibleSaved.length && !visibleHistory.length && <p className="legend-query-history-empty">暂无查询记录</p>}
+          {query && !visibleChoices.length && (loadingNames
+            ? <p className="lookup-status" role="status">正在查找玩家…</p>
+            : live && directPlayerTag(tag) ? <button className="lookup-settings" type="button" onClick={() => submit(directPlayerTag(tag))}>查询 {directPlayerTag(tag)}</button>
+              : <p className="legend-query-history-empty">{archive?.failed ? "暂时无法搜索归档" : "未找到已收录的玩家"}，可输入 #标签查询</p>)}
         </section>}
       </div>}
     </form>

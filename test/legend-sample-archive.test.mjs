@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { listLatestPlayers, listLegendSamples, queryLegendBandOverview, queryLegendSamplePlayers, queryLegendSamples, saveLegendSample } from '../legend-sample-archive.mjs';
+import { listLatestPlayers, listLegendSamples, queryLegendBandOverview, queryLegendSamplePlayers, queryLegendSamples, saveLegendSample, searchArchivedPlayers } from '../legend-sample-archive.mjs';
 import { bandCsv } from '../desktop/legend-history-csv.mjs';
 
 function fixture(overrides = {}) {
@@ -25,6 +25,35 @@ async function directory(t) {
   t.after(() => rm(dir, {recursive:true,force:true}));
   return dir;
 }
+
+test('archive name search matches partial names and tags, keeps namesakes and refreshes after daily collection', async t => {
+  const dir = await directory(t);
+  const search = query => searchArchivedPlayers(dir, query);
+  const write = (date, pairs) => saveLegendSample(dir, fixture({
+    startedAt: date + 'T06:00:00Z', finishedAt: date + 'T07:00:00Z', battles: [],
+    players: pairs.map(([tag, name]) => ({ tag, name })),
+  }));
+  assert.deepEqual(await search('Alice'), []);
+  await write('2026-12-01', [
+    ['#CCC', 'ⓐlice'], ['#AAA', 'Alice'], ['#BBB', 'B Alice'], ['#DDD', 'Alice蓝胖'], ['#EEE', '星辰'],
+  ]);
+  const [matches, chinese] = await Promise.all([search('aLIce'), search('辰')]);
+  assert.deepEqual(matches.slice(0, 2).map(r => r.playerTag).sort(), ['#AAA', '#CCC']);
+  assert.deepEqual(matches.slice(2).map(r => r.playerTag), ['#DDD', '#BBB']);
+  assert.deepEqual(chinese, [{ playerTag:'#EEE', playerName:'星辰' }]);
+  assert.deepEqual(await search('#eE'), chinese);
+  assert.deepEqual(await search('   '), []);
+
+  await write('2026-12-02', [['#AAA', '改名'], ['#EEE', '#EEE']]);
+  assert.deepEqual(await search('改名'), [{ playerTag:'#AAA', playerName:'改名' }]);
+  assert.deepEqual(await search('星'), chinese);
+  assert.equal((await search('alice')).some(r => r.playerTag === '#AAA'), false);
+  await write('2026-12-02', [['#NEW', '新加入']]);
+  assert.deepEqual(await search('加入'), [{ playerTag:'#NEW', playerName:'新加入' }]);
+  await rm(join(dir, '2026-12-02.ndjson.gz'));
+  assert.deepEqual(await search('改名'), []);
+  assert.deepEqual(await search('#aaa'), [{ playerTag:'#AAA', playerName:'Alice' }]);
+});
 
 test('历史日历只包含实际有战报的联赛日，兼容有空档的旧包', async t => {
   const dir = await directory(t);

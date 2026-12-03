@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld("cocApp", {
     return () => ipcRenderer.removeListener("coc:open-legend-history", listener);
   },
   queryLegendSamplePlayers: (input) => invoke("coc:legend-sample-players", input),
+  searchArchivedPlayers: (query) => invoke("coc:search-archived-players", query),
   queryLegendBandOverview: (input) => invoke("coc:legend-band-overview", input),
   readLatestRankBand: () => invoke("coc:legend-rank-band"),
   queryLegendSampleTrend: (input) => invoke("coc:legend-sample-trend", input),

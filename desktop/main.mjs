@@ -149,6 +149,7 @@ function createWindow(database, storageWarnings) {
     return history.read("startCollection", { token });
   });
   bind(window, "coc:legend-sample-players", input => history.read("players", input));
+  bind(window, "coc:search-archived-players", query => history.read("searchPlayers", query));
   bind(window, "coc:legend-band-overview", input => history.read("band", input));
   bind(window, "coc:legend-rank-band", () => history.read("rankBand"));
   bind(window, "coc:legend-sample-trend", input => history.read("trend", input));

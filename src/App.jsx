@@ -238,7 +238,7 @@ export default function App() {
     }, token ? "已保存开发者 API 令牌。" : "已清除开发者 API 令牌。", [token]);
   }
 
-  const search = <TemporaryPlayerSearch lookup={lookup} accounts={accounts} boardRows={page === "villages" ? undefined : boardRows} disabled={accountLoading || !!busy}
+  const search = <TemporaryPlayerSearch lookup={lookup} accounts={accounts} boardRows={boardRows} disabled={accountLoading || !!busy}
     onLookupPlayer={openPlayer} onSelectSaved={openSaved} onManageVillages={() => choosePage("villages")} />;
   const status = <Feedback busy={busy} feedback={feedback}/>;
   const selectedStanding = globalStanding?.tag === accounts.selectedTag ? globalStanding : null;
