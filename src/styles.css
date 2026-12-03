@@ -293,6 +293,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .battle-duration-column { width: 52px; }
 .battle-result-column { width: 64px; }
 .battle-trophy-column { width: 108px; }
+.battle-strategy-column { width: 104px; }
 .battle-opponent-name, .standings-player-name {
   display: block;
   overflow: hidden;
@@ -314,17 +315,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .stars { color: var(--gold-text); letter-spacing: 0.08em; }
 .star-empty { color: var(--muted); }
 .battle-note { color: var(--muted); margin: 9px 2px 0; font-size: 14px; }
-.battle-table .battle-army-cell { text-align: left; }
-.battle-army {
-  display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-.battle-army-strategy { white-space: normal; overflow-wrap: anywhere; }
-.battle-army-label { display: grid; justify-items: start; gap: 4px; min-width: 0; }
-.battle-army-label .battle-army-strategy { max-width: 100%; }
-.battle-army-label .gear-badge { margin-left: 0; }
+.personal-battle-table :is(.battle-strategy-cell, .battle-army-cell) { text-align: start; }
+.personal-battle-table td.battle-strategy-cell { white-space: normal; overflow-wrap: anywhere; }
+.personal-battle-table thead .battle-strategy-cell { padding-inline-start: 6px; }
+.personal-battle-table thead .battle-army-cell { padding-inline-start: 9px; }
+.battle-army-cell .gear-badge { margin: 0 0 3px; }
 .standings-defense-lookup { font-variant-numeric: tabular-nums; }
 .missing-lineup { color: var(--muted); font-size: 14px; }
 .lineup-button {
@@ -477,7 +472,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .battle-trophy-column { width: 80px; }
   .personal-battle-table tbody th, .personal-battle-table td { padding-inline: 5px; font-size: 14px; }
   .personal-battle-table td:nth-child(2) { white-space: normal; }
-  .battle-army { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 
 @media (max-width: 850px) {

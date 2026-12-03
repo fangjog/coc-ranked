@@ -59,9 +59,6 @@
 .drill-layer .legend-player { margin-top: 0; }
 .battle-log { container-type: inline-size; }
 .battle-mobile-sort, .battle-field-label { display: none; }
-@container (min-width: 901px) and (max-width: 1160px) {
-  .personal-battle-table .battle-army { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-}
 @container (max-width: 900px) {
   .battle-mobile-sort { display: block; }
   .battle-log .personal-battle-table { display: block; }
@@ -74,9 +71,7 @@
   }
   .personal-battle-table th[scope="row"], .personal-battle-table td:nth-child(2) { grid-column: span 2; }
   .personal-battle-table .battle-field-label { display: block; font-weight: 400; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
-  .personal-battle-table .battle-army-cell { grid-column: 1/-1; }
-  .personal-battle-table .battle-army { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .personal-battle-table .battle-army-strategy { font-size: 13px; }
+  .personal-battle-table .battle-army-cell { grid-column: span 3; }
 }
 @media (max-width: 800px) {
   .workspace-header { flex-wrap: wrap; gap: 8px 12px; }

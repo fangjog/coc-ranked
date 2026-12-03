@@ -56,7 +56,7 @@ export default function BattleLog({ kind, battleViews, isSample, accountName, pe
     { key: "stars", label: "星数" },
     { key: "destruction", label: "摧毁率" },
     { key: "trophy", label: trophyLabel },
-    { key: "lineup", label: lineupLabel, ascendingFirst: true, className: "battle-army-cell" },
+    { key: "strategy", label: "流派", ascendingFirst: true, className: "battle-strategy-cell" },
   ];
   const battleRows = rows.map((row) => {
     const timestamp = row.battleTimestamp || row.timestamp;
@@ -69,7 +69,7 @@ export default function BattleLog({ kind, battleViews, isSample, accountName, pe
       stars: Number.isInteger(row.stars) && row.stars >= 0 && row.stars <= 3 ? row.stars : null,
       destruction: row.destruction,
       trophy: battleTrophy(row, lost),
-      lineup: row.strategy || (showArmy ? "已获取阵容" : ""),
+      strategy: row.strategy || null,
     };
   });
   battleRows.sort((a, b) => compareRows(a, b, sort.key, sort.ascending) || compareRows(a, b, "time", false));
@@ -116,13 +116,14 @@ export default function BattleLog({ kind, battleViews, isSample, accountName, pe
               <colgroup>
                 <col className="battle-player-column" /><col className="battle-time-column" />
                 <col className="battle-duration-column" /><col className="battle-result-column" span={2} />
-                <col className="battle-trophy-column" /><col />
+                <col className="battle-trophy-column" /><col className="battle-strategy-column" /><col />
               </colgroup>
               <thead><tr>
                 {columns.map((column) => <SortHeader key={column.key} column={column} sort={sort} onSort={setSort} />)}
+                <th scope="col" className="battle-army-cell">{lineupLabel}</th>
               </tr></thead>
               <tbody>
-                {battleRows.map(({ row, timestamp, showArmy, opponent: name, stars, trophy, lineup }, index) => {
+                {battleRows.map(({ row, timestamp, showArmy, opponent: name, stars, trophy, strategy }, index) => {
                   const opponent = name || "未知玩家";
                   const defenseRank = ranks?.get(row.opponentTag);
                   const topDefense = Number.isInteger(defenseRank) && defenseRank <= DEFENSE_TOP_N;
@@ -150,15 +151,12 @@ export default function BattleLog({ kind, battleViews, isSample, accountName, pe
                       ) : "—"}</td>
                       <td><span className="battle-field-label">摧毁率</span>{Number.isFinite(row.destruction) ? row.destruction + "%" : "—"}</td>
                       <td><span className="battle-field-label">{trophyLabel}</span><Trophy value={trophy} /></td>
-                      <td className="battle-army-cell"><span className="battle-field-label">{lineupLabel}</span>{showArmy ? (
-                        <div className="battle-army">
-                          {badge ? <div className="battle-army-label">
-                            <span className="battle-army-strategy" title={lineup}>{lineup}</span>
-                            <span className="gear-badge">{badge}</span>
-                          </div> : <span className="battle-army-strategy" title={lineup}>{lineup}</span>}
-                          <ArmyLineup army={row.army} label={[row.strategy, lineupLabel].filter(Boolean).join(" · ")} />
-                        </div>
-                      ) : <span className="missing-lineup">{row.strategy || (row.armyShareCode ? "阵容待解析" : "暂无阵容")}</span>}</td>
+                      <td className="battle-strategy-cell"><span className="battle-field-label">流派</span>{strategy || "—"}</td>
+                      <td className="battle-army-cell"><span className="battle-field-label">{lineupLabel}</span>
+                        {badge && <span className="gear-badge">{badge}</span>}
+                        {showArmy ? <ArmyLineup army={row.army} label={[strategy, lineupLabel].filter(Boolean).join(" · ")} />
+                          : <span className="missing-lineup">{row.armyShareCode ? "阵容待解析" : "暂无阵容"}</span>}
+                      </td>
                     </tr>
                   );
                 })}
