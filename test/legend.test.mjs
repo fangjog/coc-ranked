@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createLegendBattleLogCollector, fetchLegendLeaderboard, fetchLegendLocations, fetchTemporaryPlayer, mergePlayerHistory } from "../collector.mjs";
-import { cachedReport, collectData } from "../desktop/service.mjs";
+import { cachedReport, collectData, collectTemporaryPlayer } from "../desktop/service.mjs";
 import { openDatabase } from "../desktop/database.mjs";
 
 const mockToken = "fixture-developer-token";
@@ -404,8 +404,63 @@ test("saved Legend I ignores a leftover weekly group and restores its archived b
   assert.equal(older.period, "retained");
   assert.equal(older.history.attacks.length, 2);
   assert.equal(older.recentCoverage.attacks.count, 1);
-  assert.deepEqual(calls.map(call => call.path), [playerPath, battleLogPath]);
+  assert.deepEqual(calls.map(call => call.path), [playerPath, battleLogPath, "/v1/locations/global/rankings/players?limit=200"]);
 });
+
+for (const [entry, collect] of [["saved village", collectData], ["player search", collectTemporaryPlayer]]) {
+  test(`${entry} uses official current global standings for a Legend I profile`, async t => {
+    const now = new Date();
+    const input = { playerTag, token: mockToken };
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      playerTag: "#ROW" + i, rank: i + 1, trophies: 6000 - i,
+    }));
+    const board = { location: "global", requestedLimit: 200, fetchedAt: now.toISOString(),
+      hasTierData: true, paginationInterrupted: false, rows };
+    const currentRank = 154;
+    const matchedRows = rows.map(row => row.rank === currentRank ? { ...row, playerTag } : row);
+    const legend = { leagueTier: legendTier, trophies: 5100,
+      legendStatistics: { previousSeason: { rank: 19 }, bestSeason: { rank: 2 } } };
+
+    async function check(profile, loadBoard, { rank = null, outside = false, requests = 1 } = {}) {
+      const { options } = apiFixture({ [playerPath]: profile, [battleLogPath]: { items: [] } });
+      let calls = 0;
+      const result = await collect(input, { ...options, now, loadGlobalBoard: async () => {
+        calls++;
+        return loadBoard();
+      } });
+      assert.equal(calls, requests);
+      const views = collect === collectData
+        ? [result.raw.battleViews, result.personalHistory.battleViews] : [result.battleViews];
+      for (const view of views) {
+        assert.equal(view.currentLegendRank ?? null, rank);
+        assert.equal(view.currentLegendRankStatus === "outside-top-200", outside);
+      }
+    }
+
+    await t.test("official current-season rank takes priority, including beyond the top 200", () =>
+      check({ ...legend, legendStatistics: { currentSeason: { rank: 5014 } } },
+        () => board, { rank: 5014, requests: 0 }));
+    await t.test("missing current rank uses the matching tag on a fresh global board", () =>
+      check(legend, () => ({ ...board, rows: matchedRows }), { rank: currentRank }));
+    await t.test("a complete global top 200 can establish that the tag is outside", () =>
+      check(legend, () => board, { outside: true }));
+    await t.test("failed lookup leaves the personal report available", () =>
+      check(legend, () => { throw new Error("board temporarily unavailable"); }));
+    await t.test("a short or interrupted list cannot establish absence", async () => {
+      await check(legend, () => ({ ...board, rows: rows.slice(30) }));
+      await check(legend, () => ({ ...board, rows: [...rows.slice(0, 199), { ...rows[199], rank: 199 }] }));
+      await check(legend, () => ({ ...board, paginationInterrupted: true }));
+      await check(legend, () => ({ ...board, rows: matchedRows.slice(150), paginationInterrupted: true }), { rank: currentRank });
+    });
+    await t.test("stale, regional and unverified boards cannot supply a Legend I global rank", async () => {
+      await check(legend, () => ({ ...board, rows: matchedRows, fetchedAt: new Date(now.getTime() - 600_000).toISOString() }));
+      await check(legend, () => ({ ...board, location: country, rows: matchedRows }));
+      await check(legend, () => ({ ...board, hasTierData: false, rows: matchedRows }));
+    });
+    await t.test("weekly players keep their weekly ranking scope", () =>
+      check({ leagueTier: { id: tierId - 1 } }, () => board, { requests: 0 }));
+  });
+}
 
 test("saved weekly players retain personal records when their current group is missing, stale or no longer lists them", async () => {
   const current = { currentLeagueGroupTag: currentLeagueGroup, currentLeagueSeasonId: currentLeagueSeason };

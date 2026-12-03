@@ -350,11 +350,6 @@ function createWindow(database, storageWarnings) {
       if (lookupId === temporaryLookupId && revision === legendTokenRevision && !window.isDestroyed()) {
         temporaryGroups.remember(result);
       }
-      if (result.period === "retained" && !result.battleViews.currentLegendRank && legendTokenRevision === revision && !window.isDestroyed()) {
-        const board = await loadLegendBoard(token).catch(() => null);
-        const rank = board?.hasTierData && board.rows.find((row) => row.playerTag === playerTag)?.rank;
-        if (rank) result.battleViews.currentLegendRank = rank;
-      }
       try {
         database.temporaryQueries.record({ playerTag, playerName, lastQueriedAt: result.fetchedAt });
       } catch {

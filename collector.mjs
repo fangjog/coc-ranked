@@ -1330,7 +1330,7 @@ function leaderboardRow(entry) {
 
 export async function fetchLegendLeaderboard(
   { token, location: inputLocation = 'global' } = {},
-  { fetchImpl = globalThis.fetch, requestIntervalMs = 100, checkCurrent } = {},
+  { fetchImpl = globalThis.fetch, requestIntervalMs = 100, checkCurrent, pageRequestOptions } = {},
 ) {
   const location = legendBoardLocation(inputLocation);
   const request = apiRequest(requiredApiToken(token), fetchImpl, requestIntervalMs);
@@ -1347,7 +1347,7 @@ export async function fetchLegendLeaderboard(
     let items;
     let next;
     try {
-      const data = await request(`/locations/${location}/rankings/players?${params}`);
+      const data = await request(`/locations/${location}/rankings/players?${params}`, pageRequestOptions);
       if (!Array.isArray(data.items)) throw clientError(502, '官方 API 未返回有效的传奇排行榜。');
       items = data.items;
       next = data.paging?.cursors?.after;

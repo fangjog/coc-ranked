@@ -60,6 +60,8 @@ function PlayerProfile({ result, onOpenLegend, details }) {
   const weeklyRow = hasWeeklyRanking ? board.rows.find(({ playerTag }) => playerTag === battleViews.playerTag) : null;
   const rank = legend ? battleViews.currentLegendRank : groupReport ? battleViews.standing?.rank : weeklyRow?.rank;
   const hasRank = Number.isSafeInteger(rank) && rank > 0;
+  const outsideTop200 = legend && battleViews.currentLegendRankStatus === "outside-top-200";
+  const missingRank = outsideTop200 ? "未进前 200" : legend ? "暂未获取" : "—";
   const trophies = legend ? battleViews.currentLegendTrophies : weeklyRow?.trophies ?? profile?.trophies;
   const trophyLabel = legend ? "当前传奇杯" : Number.isFinite(weeklyRow?.trophies) ? "本周总杯数" : "当前奖杯";
   const unavailable = !legend && !groupReport && !hasWeeklyRanking;
@@ -79,7 +81,9 @@ function PlayerProfile({ result, onOpenLegend, details }) {
             <div><dt>榜单</dt><dd>{legend ? "传奇 I 全球榜" : "周排位小组"}</dd></div>
             <div>
               <dt>{legend ? "当前全球排名" : "本周小组排名"}</dt>
-              <dd title={legend && !hasRank ? "官方暂未提供全球名次" : undefined}>{hasRank ? `第 ${scoreText(rank)} 名` : "—"}</dd>
+              <dd title={outsideTop200 ? "已核对官方全球前 200 名，个人资料未返回具体名次" : undefined}>
+                {hasRank ? `第 ${scoreText(rank)} 名` : missingRank}
+              </dd>
             </div>
             {!groupReport && <div><dt>{trophyLabel}</dt><dd>{scoreText(trophies)}</dd></div>}
           </dl>

@@ -1,7 +1,7 @@
 import { isIPv4 } from "node:net";
 import { classifyBattleArmy, getReport, sampleData } from "../analytics.mjs";
-import { armyWithRecordedCastleSpells, buildGroupedPlayerReport, createLegendBattleLogCollector, decodeArmyShareCode, fetchRankedReport, fetchTemporaryGroupDetails, fetchTemporaryPlayer, mergePlayerHistory, playerHistoryWithWeeklyBoards, weeklyPlayerBattleViews } from "../collector.mjs";
-import { legendPlayerMetrics } from "../insights.mjs";
+import { armyWithRecordedCastleSpells, buildGroupedPlayerReport, createLegendBattleLogCollector, decodeArmyShareCode, fetchLegendLeaderboard, fetchRankedReport, fetchTemporaryGroupDetails, fetchTemporaryPlayer, legendLeaderboardLimit, mergePlayerHistory, playerHistoryWithWeeklyBoards, weeklyPlayerBattleViews } from "../collector.mjs";
+import { freshLegendSnapshot, legendPlayerMetrics } from "../insights.mjs";
 
 const hour = 3_600_000;
 export const developerPortal = "https://developer.clashofclans.com/#/new-key";
@@ -72,8 +72,30 @@ function buildReport(raw) {
   return { raw: classified, report: getReport(classified) };
 }
 
+async function fillCurrentGlobalRank(result, token, options) {
+  const { battleViews } = result;
+  if (result.period !== "retained" || battleViews.currentLegendRank) return;
+  // The overview can open from an older workbook. Query live for this profile,
+  // without holding up the rest of the report for retries if the board is down.
+  const { loadGlobalBoard = () => fetchLegendLeaderboard({ token }, {
+    fetchImpl: options.fetchImpl, requestIntervalMs: options.requestIntervalMs,
+    pageRequestOptions: { maxAttempts: 1, timeoutMs: 4_000 },
+  }) } = options;
+  let board;
+  try { board = await loadGlobalBoard(); } catch { return; }
+  if (board?.location !== "global" || !board.hasTierData || !freshLegendSnapshot(board.fetchedAt, options.now?.getTime())) return;
+  const row = board.rows.find(row => row.playerTag === battleViews.playerTag);
+  if (row) {
+    battleViews.currentLegendRank = row.rank;
+  } else if (!board.paginationInterrupted && board.rows.length === legendLeaderboardLimit
+      && board.rows.every((row, index) => row.rank === index + 1)) {
+    battleViews.currentLegendRankStatus = "outside-top-200";
+  }
+}
+
 export async function collectTemporaryPlayer(input, { playerHistory, ...requestOptions } = {}) {
   const result = await fetchTemporaryPlayer(input, requestOptions);
+  await fillCurrentGlobalRank(result, input.token, requestOptions);
   return attachPlayerHistory(result, playerHistory, true);
 }
 
@@ -220,6 +242,7 @@ export async function collectData({ playerTag, token } = {}, options = {}) {
     now,
     includeBattleViews: true,
   });
+  await fillCurrentGlobalRank(raw, token, options);
   return withSavedPersonalHistory(raw, now.toISOString(), playerHistory, true);
 }
 
