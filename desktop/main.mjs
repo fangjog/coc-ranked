@@ -362,9 +362,13 @@ function createWindow(database, storageWarnings) {
       const revision = legendTokenRevision;
       const token = await savedDeveloperToken();
       const profileRequestedAt = Date.now();
-      const result = await collectTemporaryPlayer({ token, playerTag: input?.playerTag }, {
+      const result = await collectTemporaryPlayer({ token, playerTag: input?.playerTag, resolveClan: input?.resolveClan === true }, {
         playerHistory: database.playerHistory,
       });
+      if (result.clan) {
+        if (revision !== legendTokenRevision) throw new Error("开发者令牌已更新，请重新查询部落。");
+        return result;
+      }
       const { playerTag, playerName } = result.battleViews;
       if (lookupId === temporaryLookupId && revision === legendTokenRevision && !window.isDestroyed()) {
         temporaryGroups.remember(result);

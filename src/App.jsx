@@ -155,15 +155,20 @@ export default function App() {
     setEntries(list => list.map(frame => frame.id === entry.id ? { ...frame, loading: true, error: "" } : frame));
     void loadClan(entry);
   }
+  function queueLookup(item, options) {
+    if (lookup.query(item.tag, options)) {
+      startNavigation(true);
+      pending.current = item;
+    }
+  }
   function openPlayer(tag, group, origin) {
     const source = group && entries.findLast(entry => entry.kind === "saved" && entry.tag === group.reportOwnerTag &&
       entry.payload?.fetchedAt === group.fetchedAt && entry.payload.raw?.groupTag === group.groupTag &&
       entry.payload.raw?.week === group.week && entry.payload.raw?.seasonId === group.seasonId)?.payload;
-    const item = newEntry({ tag, kind: "player", origin, source: source && { ...source, group } });
-    if (lookup.query(tag, group)) {
-      startNavigation(true);
-      pending.current = item;
-    }
+    queueLookup(newEntry({ tag, kind: "player", origin, source: source && { ...source, group } }), { group });
+  }
+  function searchTag(tag) {
+    queueLookup(newEntry({ tag, kind: "player" }), { resolveClan: true });
   }
   useEffect(() => {
     const item = pending.current;
@@ -171,7 +176,10 @@ export default function App() {
     pending.current = null;
     if (lookup.error) return;
     const result = lookup.result;
-    setEntries(list => [...list, { ...item, result, name: result.battleViews.playerName }]);
+    const entry = result.clan
+      ? { ...item, kind: "clan", result: result.clan, name: result.clan.name }
+      : { ...item, result, name: result.battleViews.playerName };
+    setEntries(list => [...list, entry]);
   }, [lookup.result, lookup.error]);
 
   async function run(message, action, success, secrets = []) {
@@ -259,7 +267,8 @@ export default function App() {
   }
 
   const search = <TemporaryPlayerSearch lookup={lookup} accounts={accounts} boardRows={boardRows} disabled={accountLoading || !!busy}
-    onLookupPlayer={openPlayer} onSelectSaved={openSaved} onManageVillages={() => choosePage("villages")} />;
+    onLookupPlayer={openPlayer} onLookupTag={searchTag} onOpenClan={openClan} onSelectSaved={openSaved}
+    onManageVillages={() => choosePage("villages")} />;
   const status = <Feedback busy={busy} feedback={feedback}/>;
   const selectedStanding = globalStanding?.tag === accounts.selectedTag ? globalStanding : null;
   return <ClanNavigation.Provider value={{ openClan: canLookup ? openClan : undefined, tokenRevision }}><main className="page workspace">

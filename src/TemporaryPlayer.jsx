@@ -327,8 +327,9 @@ export function useTemporaryPlayerLookup({ enabled, tokenRevision }) {
           throw new Error("请在桌面应用中查询村庄战报。");
         }
         const result = await window.cocApp.fetchTemporaryPlayer(request);
-        if (!result?.battleViews) throw new Error("本次查询未返回村庄战报，请重试。");
-        if (!request.group) setHistoryRevision((value) => value + 1);
+        const foundClan = request.resolveClan && result?.clan?.tag === request.playerTag;
+        if (!foundClan && !result?.battleViews) throw new Error("本次查询未返回有效资料，请重试。");
+        if (result?.battleViews && !request.group) setHistoryRevision((value) => value + 1);
         if (active) setReply({ request, revision, result });
       } catch (error) {
         const message = String(error?.message || "查询失败，请重试。")
@@ -350,7 +351,7 @@ export function useTemporaryPlayerLookup({ enabled, tokenRevision }) {
     }
   }
 
-  function query(value, group) {
+  function query(value, { group, resolveClan = false } = {}) {
     if (!enabled && !group) return false;
     const playerTag = normalizeTag(value);
     if (!playerTag) {
@@ -360,7 +361,7 @@ export function useTemporaryPlayerLookup({ enabled, tokenRevision }) {
     setValidation("");
     setTag(playerTag);
     setReply(null);
-    setRequest(group ? { playerTag, group } : { playerTag });
+    setRequest({ playerTag, group, resolveClan });
     return true;
   }
 
@@ -375,7 +376,7 @@ export function useTemporaryPlayerLookup({ enabled, tokenRevision }) {
 const searchPageSize = 10;
 const noBoardRows = [];
 
-export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRows, disabled, onLookupPlayer, onSelectSaved, onManageVillages }) {
+export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRows, disabled, onLookupPlayer, onLookupTag, onOpenClan, onSelectSaved, onManageVillages }) {
   const feedbackId = useId();
   const historyId = useId();
   const field = useRef(null);
@@ -390,6 +391,7 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
   const message = validation || error;
   const live = accounts?.hasDeveloperToken ?? true;
   const query = filtering ? searchText(tag) : "";
+  const direct = directPlayerTag(tag);
   const showHistory = historyOpen && !disabled && !waiting;
   const saved = accounts?.accounts ?? noBoardRows;
   const visibleHistory = expanded ? history : history.slice(0, 5);
@@ -447,11 +449,11 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
     return () => document.removeEventListener("pointerdown", dismissOutside);
   }, [showHistory]);
 
-  function submit(value, savedTag) {
+  function submit(value, savedTag, onLookup = onLookupPlayer) {
     closeHistory();
     if (disabled || waiting) return;
     if (savedTag && onSelectSaved) onSelectSaved(savedTag);
-    else if (live) onLookupPlayer(value);
+    else if (live) onLookup(value);
     else onManageVillages?.();
   }
 
@@ -459,12 +461,16 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
     submit(row.playerTag, row.saved ? row.playerTag : undefined);
   }
 
+  function submitTag() {
+    submit(direct, saved.find(account => account.tag === direct)?.tag, onLookupTag);
+  }
+
   const resolveName = useEffectEvent(() => {
     const exactTag = choices.find(row => row.playerTag === normalizeTag(tag));
-    if (exactTag) return openChoice(exactTag);
+    if (exactTag) return direct ? submitTag() : openChoice(exactTag);
     const exactNames = choices.filter(row => searchText(row.playerName) === query);
     if (exactNames.length === 1) return openChoice(exactNames[0]);
-    if (!choices.length && directPlayerTag(tag)) submit(directPlayerTag(tag));
+    if (!choices.length && direct) submitTag();
   });
   useEffect(() => {
     if (!submitted || !showHistory || loadingNames || !query) return;
@@ -473,10 +479,7 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
   }, [submitted, showHistory, loadingNames, query]);
 
   function submitInput() {
-    const direct = directPlayerTag(tag);
-    if (direct && searchText(tag).startsWith("#")) {
-      return submit(direct, saved.find(account => account.tag === direct)?.tag);
-    }
+    if (direct && searchText(tag).startsWith("#")) return submitTag();
     setHistoryOpen(true);
     setFiltering(true);
     setSubmitted(Boolean(tag.trim()));
@@ -484,7 +487,7 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
   }
 
   return (
-    <form className="legend-player-search" role="search" aria-label="查询村庄" ref={field}
+    <form className="legend-player-search" role="search" aria-label="搜索玩家或部落" ref={field}
         onSubmit={(event) => { event.preventDefault(); submitInput(); }}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) closeHistory();
@@ -507,17 +510,19 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
           <label className="legend-tag-field">
             <input id="temporary-village-tag" ref={input} value={tag}
               onChange={(event) => { editTag(event.target.value); setFiltering(true); setExpanded(false); setSubmitted(false); setPage(0); setHistoryOpen(true); }}
-              placeholder="玩家名称或 #标签" aria-label="搜索村庄名称或玩家标签" maxLength={64} disabled={disabled}
+              placeholder="玩家名 / 玩家或部落标签" aria-label="搜索玩家名称、玩家标签或部落标签" maxLength={64} disabled={disabled}
               onFocus={(event) => { setHistoryOpen(true); event.target.select(); }} onClick={() => setHistoryOpen(true)}
               autoComplete="off" spellCheck={false} aria-invalid={Boolean(validation)}
               aria-describedby={message ? feedbackId : undefined} aria-controls={showHistory ? historyId : undefined} />
           </label>
-          <button className="village-submit" type="submit" aria-label="查询村庄" disabled={disabled || waiting}>
+          <button className="village-submit" type="submit" aria-label="搜索玩家或部落" disabled={disabled || waiting}>
             <span className="village-search-icon" aria-hidden="true" /></button>
       {(showHistory || waiting || message) && <div className="lookup-popover">
         {waiting && <p className="lookup-status" role="status">正在查询…</p>}
         {message && <p id={feedbackId} className="lookup-status legend-lookup-error" role="alert">{message}</p>}
-        {showHistory && <section className="legend-query-history" id={historyId} aria-label="村庄搜索结果">
+        {showHistory && <section className="legend-query-history" id={historyId} aria-label="搜索结果">
+          {live && direct && <button type="button" className="lookup-settings"
+            onClick={() => submit(direct, undefined, onOpenClan)}>查询部落 {direct}</button>}
           {!query && visibleHistory.length > 0 && <><p className="legend-query-history-heading">最近查询</p>
           <ul className="legend-query-history-list" id={`${historyId}-entries`}>
             {visibleHistory.map(({ playerTag, playerName }) => <li key={playerTag}>
@@ -556,7 +561,7 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
           {live && !query && !visibleSaved.length && !visibleHistory.length && <p className="legend-query-history-empty">暂无查询记录</p>}
           {query && !visibleChoices.length && (loadingNames
             ? <p className="lookup-status" role="status">正在查找玩家…</p>
-            : live && directPlayerTag(tag) ? <button className="lookup-settings" type="button" onClick={() => submit(directPlayerTag(tag))}>查询 {directPlayerTag(tag)}</button>
+            : live && direct ? <button className="lookup-settings" type="button" onClick={() => submit(direct)}>查询玩家 {direct}</button>
               : <p className="legend-query-history-empty">{archive?.failed ? "暂时无法搜索归档" : "未找到已收录的玩家"}，可输入 #标签查询</p>)}
         </section>}
       </div>}

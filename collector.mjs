@@ -1733,13 +1733,24 @@ export async function fetchTemporaryGroupDetails(
 }
 
 export async function fetchTemporaryPlayer(
-  { token, playerTag: rawTag } = {},
+  { token, playerTag: rawTag, resolveClan = false } = {},
   { fetchImpl = globalThis.fetch, requestIntervalMs = 100, now } = {},
 ) {
   const playerTag = normalizeTag(rawTag);
-  if (!playerTag) throw clientError(400, '请输入有效的村庄标签。');
+  if (!playerTag) throw clientError(400, resolveClan ? '请输入有效的玩家或部落标签。' : '请输入有效的村庄标签。');
   const request = apiRequest(requiredApiToken(token), fetchImpl, requestIntervalMs);
-  const player = await request(playerPath(playerTag));
+  let player;
+  try {
+    player = await request(playerPath(playerTag));
+  } catch (error) {
+    if (!resolveClan || error.status !== 404) throw error;
+    try {
+      return { clan: await fetchClan({ clanTag: playerTag, token }, { fetchImpl }) };
+    } catch (clanError) {
+      if (clanError.status === 404) throw clientError(404, '未找到该标签对应的玩家或部落。');
+      throw clanError;
+    }
+  }
   return personalReportFromProfile(request, playerTag, player, now);
 }
 

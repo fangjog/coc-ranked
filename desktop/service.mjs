@@ -95,6 +95,7 @@ async function fillCurrentGlobalRank(result, token, options) {
 
 export async function collectTemporaryPlayer(input, { playerHistory, ...requestOptions } = {}) {
   const result = await fetchTemporaryPlayer(input, requestOptions);
+  if (result.clan) return result;
   await fillCurrentGlobalRank(result, input.token, requestOptions);
   return attachPlayerHistory(result, playerHistory, true);
 }
