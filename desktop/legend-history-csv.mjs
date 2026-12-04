@@ -66,6 +66,7 @@ export async function bandCsv(directory, input) {
     p.defenses, rate(p.defenseRate),
     ...(history ? [p.threeStars, p.attackScored, p.defenseThreeStars, p.defenseScored] : []),
     input.strategy || null, p.strategyCount, rate(p.strategyRate),
+    p.averageDailyAttack, p.attackDays, p.averageDailyDefense, p.defenseDays, p.averageDailyNet, p.completedDays,
   ]);
   rows.unshift([
     history ? "序号" : "杯数日期", "战报开始联赛日", "战报结束联赛日", "玩家标签", "玩家名",
@@ -73,6 +74,7 @@ export async function bandCsv(directory, input) {
     "常用进攻流派", ...(history ? ["已收录进攻得杯"] : []), "进攻场数", "进攻三星率", "防守场数", "对手三星率",
     ...(history ? ["进攻三星场数", "有星数的进攻场数", "对手三星场数", "有星数的防守场数"] : []),
     defense ? "所选对手流派" : "所选进攻流派", "该流派场数", defense ? "该流派对手三星率" : "该流派进攻三星率",
+    "日均进攻杯", "完整进攻日", "日均防守杯", "完整防守日", "日均净杯", "完整攻防日",
   ]);
   const name = history ? historyFile(result, "玩家") : `传奇I-万人杯段-${result.date}.csv`;
   return { name, text: csv(rows) };

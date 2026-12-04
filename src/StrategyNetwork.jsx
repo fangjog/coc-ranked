@@ -4,20 +4,16 @@ import AtlasEdges from "./AtlasEdges.jsx";
 import PlayerUsageCard, { threeStarRateText, usageCountText } from "./PlayerUsageCard.jsx";
 import { buildPopulationLayer } from "./atlas-population.mjs";
 import { partitionOverlapPlayers, prepareBoard, unknownStyle } from "./strategy-map-board.mjs";
-import { matchesStyleName } from "./strategy-search.mjs";
+import PlayerFilters, { emptyFilters, playerFilterCount } from "./PlayerFilters.jsx";
 import { buildStrategyMap, regionContains } from "./strategy-map-layout.mjs";
 import { placeMapLabels } from "./strategy-map-labels.mjs";
-import { matchesNetworkFilters, measuredValue, netBands, playerRadius, rateBands } from "./network-metrics.mjs";
+import { matchesNetworkFilters, measuredValue, playerRadius } from "./network-metrics.mjs";
 
 const strategyStatus = { "no-attacks": "暂无近期进攻", "no-army": "缺少配兵资料", unrecognized: "配兵待识别" };
 const primaryLabel = player => player.primary || strategyStatus[player.stats?.strategyStatus] || (player.stats ? "暂无流派样本" : "暂无战报");
 const modeNames = { overlap: "流派交集", single: "单流派", style: "常用流派", rate: "三星率", net: "日均净杯" };
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const score = new Intl.NumberFormat("zh-CN", { signDisplay: "exceptZero", maximumFractionDigits: 1 });
-const emptyFilters = { styles: [], rate: "", net: "", attack: 0, sample: 0, perStyle: false };
-const rateOptions = [...rateBands, { id: "at75", label: "至少 75%" }, { id: "perfect", label: "100%" }];
-const netOptions = [...netBands, { id: "positive", label: "正净杯（>0）" }, { id: "at40", label: "至少 +40" }];
-const attackOptions = [240, 280, 300, 320].map(id => ({ id, label: `至少 +${id}` }));
 
 function drawMap(players, groups, width, mode, sizeBy, netExtent, density) {
   const { nodes, zones, height, edges, regions, styleShapes = [] } = buildStrategyMap(players, groups, width, sizeBy, mode, density);
@@ -65,47 +61,6 @@ function useCanvasWidth(ref) {
   }, [ref]);
   return width;
 }
-
-function StylePicker({ styles, selected, onToggle }) {
-  const menu = useRef(null);
-  const [query, setQuery] = useState("");
-  useEffect(() => {
-    const dismiss = event => {
-      if (menu.current?.open && !menu.current.contains(event.target)) menu.current.open = false;
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, []);
-  const names = [...new Set([...styles, ...selected])].filter(name => matchesStyleName(name, query));
-  return <details ref={menu} className="network-style-picker" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-  }} onKeyDown={event => {
-    if (event.key === "Escape") { menu.current.open = false; menu.current.querySelector("summary").focus(); }
-  }}>
-    <summary aria-label="筛选流派，可多选">流派 <b>{selected.length ? selected.join(" ∩ ") : "全部"}</b></summary>
-    <div className="network-style-options" role="group" aria-label="同时用过的流派">
-      <input type="search" aria-label="搜索流派" placeholder="搜流派，如龙、蓝胖" value={query} onChange={event => setQuery(event.target.value)}
-        onKeyDown={event => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing && names.length) {
-            event.preventDefault(); onToggle(names[0]);
-          }
-        }} />
-      <strong>同时用过</strong>
-      {names.map(name => <label key={name}><input type="checkbox" checked={selected.includes(name)} onChange={() => onToggle(name)} />{name}</label>)}
-      {!names.length && <span>{query ? "没有匹配的流派" : "暂无已识别流派"}</span>}
-    </div>
-  </details>;
-}
-
-function MetricFilter({ label, value, options, onChange, title }) {
-  return <label className="network-filter" title={title}>{label}
-    <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>
-      <option value="">不限</option>{options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-    </select>
-  </label>;
-}
-
-const samples = [{ id: 4, label: "至少 4 场" }, { id: 8, label: "至少 8 场" }, { id: 16, label: "满 16 场" }];
 
 function usageSummary(player, name) {
   const use = player.uses.find(entry => entry.strategy === name);
@@ -232,7 +187,7 @@ export default function StrategyNetwork({ rows, strategies, metricsByTag, metric
       setRequestedPair(board.pair);
     }
   }, [board.pair, requestedPair, requestedSingle, single, overlap, mapSelection]);
-  const searchFilterCount = (single ? 0 : filters.styles.length) + [filters.rate, filters.net, filters.attack, filters.sample].filter(Boolean).length;
+  const searchFilterCount = playerFilterCount(filters, single);
   const filterCount = searchFilterCount + Number(regionFilter !== undefined);
   const candidates = useMemo(() => {
     const players = single ? board.players.filter(player => player.cluster === "left") : board.players;
@@ -311,11 +266,6 @@ export default function StrategyNetwork({ rows, strategies, metricsByTag, metric
     setFocused("");
   }
   const setFilter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setFocused(""); };
-  function toggleStyle(name) {
-    setFilters(previous => ({ ...previous, styles: previous.styles.includes(name)
-      ? previous.styles.filter(style => style !== name) : [...previous.styles, name] }));
-    setFocused("");
-  }
   const selectedGroup = group => byStyle ? regionFilter === group.key : filters[mode] === group.key;
   function pick(group) {
     if (byStyle) {
@@ -365,25 +315,12 @@ export default function StrategyNetwork({ rows, strategies, metricsByTag, metric
       {board.pair.length === 2 && <span>共同使用 <b>{counts.get("both") ?? 0}</b> 人</span>}
       {single && <span>{filterCount ? "符合筛选" : "使用过"} <b>{matching.length}</b> 人</span>}
     </div>}
-    {controlsOpen && <div className="network-filters" role="group" aria-label="玩家交集筛选">
-      {!single && <StylePicker styles={board.styles} selected={filters.styles} onToggle={toggleStyle} />}
-      <MetricFilter label={single ? "该流派三星率" : "三星率"} title="近两个联赛日，三星进攻占有星数记录的进攻比例" value={filters.rate} options={rateOptions}
-        onChange={value => setFilter("rate", value)} />
-      <MetricFilter label="日均净杯" title="仅计进攻和防守均有完整 8 场杯数的联赛日" value={filters.net} options={netOptions}
-        onChange={value => setFilter("net", value)} />
-      <MetricFilter label="日均进攻杯" title="仅计有完整 8 场进攻杯数的联赛日" value={filters.attack || ""} options={attackOptions}
-        onChange={value => setFilter("attack", Number(value))} />
-      <MetricFilter label={single ? "该流派有效进攻" : useStyleRates ? "每流派有效进攻" : "有效进攻"} title="近两个联赛日有星数记录的进攻场次" value={filters.sample || ""} options={samples}
-        onChange={value => setFilter("sample", Number(value))} />
-      {canUseStyleRates && <label className="network-rate-scope" title="每个所选流派的三星率和有效进攻场数均须达标">
-        <input type="checkbox" checked={filters.perStyle} onChange={event => setFilter("perStyle", event.target.checked)} />按各流派计算
-      </label>}
-      {filterCount > 0 && <button className="network-reset" type="button" onClick={() => {
+    {controlsOpen && <PlayerFilters styles={board.styles} filters={filters} single={single} count={filterCount}
+      onChange={setFilter} periodLabel="近两个联赛日" onReset={() => {
         setRegionFilter(undefined);
         setFilters(previous => single ? { ...emptyFilters, styles: previous.styles, perStyle: previous.perStyle } : emptyFilters);
         setFocused("");
-      }}>清除筛选</button>}
-    </div>}
+      }}/>}
     <div ref={frame} className="network-plot">
       {plotted.length === 0 ? <p className="network-empty">{emptyMessage}</p> :
         <svg className="strategy-network-map" viewBox={`0 0 ${width} ${graph.height}`} aria-label={`全球榜玩家，按${modeNames[mode]}分区`} role="group"

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LegendBandOverview from "./LegendBandOverview.jsx";
 import { CollectionProgress, useLegendCollection } from "./LegendCollection.jsx";
 import ArchiveDatePicker from "./ArchiveDatePicker.jsx";
+import { emptyFilters } from "./PlayerFilters.jsx";
 import "./legend-sample-history.css";
 
 export function battlePeriod({ mode, anchor, from, to }) {
@@ -30,14 +31,14 @@ export function latestBattleDay(files, days = availableBattleDays(files)) {
   return files.find(file => file.settledComplete && days.includes(file.settledBattleDate))?.settledBattleDate ?? days.at(-1);
 }
 
-function HistoryOverview({ files, revision, onLookupPlayer }) {
+function HistoryOverview({ files, initialDay, revision, ...overviewProps }) {
   // A late defender observation can move to the next league day when a second archive identifies the attack.
   const [empty, setEmpty] = useState(null);
   const days = useMemo(() => availableBattleDays(files).filter(day => empty?.revision !== revision || !empty.days.includes(day)), [files, empty, revision]);
   const onEmptyDay = useCallback(day => {
     setEmpty(previous => ({ revision, days: [...(previous?.revision === revision ? previous.days : []), day] }));
   }, [revision]);
-  const defaultDay = latestBattleDay(files, days);
+  const defaultDay = days.includes(initialDay) ? initialDay : latestBattleDay(files, days);
   const defaultDates = useMemo(() => ({ mode: "day", anchor: defaultDay, from: defaultDay, to: defaultDay }), [defaultDay]);
   const [editedDates, setEditedDates] = useState(null);
   const [appliedDates, setAppliedDates] = useState(null);
@@ -74,7 +75,7 @@ function HistoryOverview({ files, revision, onLookupPlayer }) {
   </form>;
   if (!period) return <>{dateFilter}<p className="empty-card">暂无已归档的攻防战报。</p></>;
   return <LegendBandOverview key={period.from + "/" + period.to} period={period} dateFilter={dateFilter}
-    revision={revision} onLookupPlayer={onLookupPlayer} onEmptyDay={onEmptyDay}/>;
+    revision={revision} {...overviewProps} onEmptyDay={onEmptyDay}/>;
 }
 
 export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
@@ -83,6 +84,8 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
   const [sync, setSync] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [visitedHistory, setVisitedHistory] = useState(false);
+  const [overviewDay, setOverviewDay] = useState(null);
+  const [playerFilters, setPlayerFilters] = useState(emptyFilters);
   const triedAutoSync = useRef(false);
   const refreshCatalog = useCallback(() => setRevision(x => x + 1), []);
   const collection = useLegendCollection(refreshCatalog);
@@ -99,6 +102,10 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
   }, [revision, visitedHistory]);
   const busy = catalog?.revision !== revision;
   const latest = overviewSnapshot(catalog?.files ?? []);
+  const settled = (catalog?.files ?? []).filter(file => file.settledComplete && file.settledBattleDate);
+  const snapshot = settled.find(file => file.settledBattleDate === overviewDay) ?? latest;
+  const dayPicker = snapshot?.settledComplete && snapshot.settledBattleDate && <ArchiveDatePicker label="联赛日" value={snapshot.settledBattleDate}
+    days={settled.map(file => file.settledBattleDate)} onChange={setOverviewDay}/>;
   useEffect(() => {
     if (!syncIfEmpty || collecting || catalog?.files?.length !== 0 || triedAutoSync.current) return;
     triedAutoSync.current = true;
@@ -131,9 +138,12 @@ export default function LegendSampleHistory({ syncIfEmpty, onLookupPlayer }) {
     {busy && <p role="status">正在读取归档目录…</p>}
     {!busy && catalog?.error && <p className="feedback error" role="alert">{catalog.error}</p>}
     {!busy && catalog?.files?.length === 0 && <div className="empty-card"><p>本机暂无传奇 I 采集归档。</p></div>}
-    {latest && <div hidden={historyOpen}><LegendBandOverview date={latest.date} files={catalog.files} revision={catalog.revision} onLookupPlayer={onLookupPlayer}/></div>}
+    {latest && <div hidden={historyOpen}><LegendBandOverview date={snapshot.date} snapshotDayPicker={dayPicker}
+      active={!historyOpen} files={catalog.files} revision={catalog.revision} onLookupPlayer={onLookupPlayer}
+      playerFilters={playerFilters} onPlayerFilters={setPlayerFilters}/></div>}
     {latest && visitedHistory && <div hidden={!historyOpen}>{catalog.files.some(file => !Array.isArray(file.battleDates))
-      ? <p role="status">正在读取战报日期…</p> : <HistoryOverview files={catalog.files}
-      revision={catalog.revision} onLookupPlayer={onLookupPlayer}/>}</div>}
+      ? <p role="status">正在读取战报日期…</p> : <HistoryOverview files={catalog.files} initialDay={snapshot.settledBattleDate}
+      revision={catalog.revision} onLookupPlayer={onLookupPlayer} active={historyOpen}
+      playerFilters={playerFilters} onPlayerFilters={setPlayerFilters}/>}</div>}
   </section>;
 }

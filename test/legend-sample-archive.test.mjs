@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { listLatestPlayers, listLegendSamples, queryLegendBandOverview, queryLegendSamplePlayers, queryLegendSamples, saveLegendSample, searchArchivedPlayers } from '../legend-sample-archive.mjs';
-import { bandCsv } from '../desktop/legend-history-csv.mjs';
+import { bandCsv, strategyCsv } from '../desktop/legend-history-csv.mjs';
 
 function fixture(overrides = {}) {
   return {
@@ -25,6 +25,132 @@ async function directory(t) {
   t.after(() => rm(dir, {recursive:true,force:true}));
   return dir;
 }
+
+function scoredHits(day, tag, direction, cups, strategy) {
+  return cups.map((delta, i) => {
+    const opponent = '#BASE' + i;
+    const attack = direction === 'attack';
+    return { timestamp:day + 'T07:' + String(i).padStart(2,'0') + ':00Z',
+      ...(attack ? {attackerTag:tag, defenderTag:opponent, attackTrophies:delta, attackObserved:true}
+        : {attackerTag:opponent, defenderTag:tag, defenseTrophies:delta, defenseObserved:true}),
+      stars:delta == null ? null : Math.abs(delta) === 40 ? 3 : 2,
+      strategy:Array.isArray(strategy) ? strategy[i] : strategy, armyShareCode:'u8x8' };
+  });
+}
+
+test('万人总览与历史按当日完整进攻筛选同一批玩家，汇总、名单、逐场和导出随之改变', async t => {
+  const dir = await directory(t);
+  const day = '2026-11-30', capture = '2026-12-01';
+  const tags = ['#EDGE','#HIGH','#LOW','#SEVEN','#MISSING','#NINE'];
+  const players = tags.map(tag => ({tag,trophies:tag === '#HIGH' ? 5100 : 5050}));
+  const dragonAndBowlers = ['龙流','龙流','龙流','龙流','蓝胖','蓝胖','蓝胖','蓝胖'];
+  const battles = [
+    ...scoredHits(day,'#EDGE','attack',[40,40,40,40,40,40,20,20],dragonAndBowlers),
+    ...scoredHits(day,'#HIGH','attack',Array(8).fill(40),'狗球'),
+    ...scoredHits(day,'#LOW','attack',[40,40,40,40,40,40,20,19],'雪怪'),
+    ...scoredHits(day,'#SEVEN','attack',Array(7).fill(40),'雪怪'),
+    ...scoredHits(day,'#MISSING','attack',[40,40,40,40,40,40,40,null],Array(7).fill('雪怪').concat('火球')),
+    ...scoredHits(day,'#NINE','attack',Array(9).fill(40),'雪怪'),
+    ...scoredHits(day,'#EDGE','defense',Array(8).fill(-30),'飞龙'),
+    ...scoredHits(day,'#HIGH','defense',Array(7).fill(-30),'矿猪'),
+    ...scoredHits(day,'#LOW','defense',Array(8).fill(-20),'雪怪'),
+  ];
+  await saveLegendSample(dir,fixture({ players, battles:[...battles,battles[0]],
+    stats:{target:players.length}, settledBattleDate:day, settledComplete:true }));
+  const history = {historyPeriod:true,from:day,to:day};
+  const filter = {attack:280};
+  for (const period of [{date:capture},history]) {
+    const query = {...period,playerFilters:filter};
+    const found = await queryLegendBandOverview(dir,query);
+    assert.deepEqual([found.cohortPlayers,found.total,found.samplePlayers,found.battles,found.identifiedScored,
+      found.threeStars,found.averageDailyAttack,found.attackDays],[2,2,6,16,16,14,300,2]);
+    assert.deepEqual(found.rows.map(p=>p.tag).sort(), ['#EDGE','#HIGH']);
+    assert.ok(found.availableStyles.includes('雪怪'));
+    assert.deepEqual(found.strategies.map(s=>[s.strategy,s.scoredCount,s.threeStarCount]).sort(),
+      [['狗球',8,8],['蓝胖',4,2],['龙流',4,4]].sort());
+    const dragon = found.strategies.find(s=>s.strategy === '龙流');
+    assert.deepEqual(dragon.highestRatePlayers.map(p=>p.playerTag),['#EDGE']);
+    assert.deepEqual(dragon.lineups.map(p=>p.playerTag),['#EDGE']);
+    const defense = await queryLegendBandOverview(dir,{...query,direction:'defense'});
+    assert.deepEqual(defense.rows.map(p=>p.tag).sort(),['#EDGE','#HIGH']);
+    assert.deepEqual([defense.battles,defense.averageDailyDefense,defense.defenseDays],[15,-240,1]);
+    assert.deepEqual(defense.strategies.map(s=>s.strategy).sort(),['矿猪','飞龙'].sort());
+    assert.equal((await queryLegendBandOverview(dir,{...query,playerTag:'#LOW'})).battlesRows.length,0);
+
+    const pick = async playerFilters => (await queryLegendBandOverview(dir,{...period,playerFilters})).rows.map(p=>p.tag).sort();
+    assert.deepEqual(await pick({...filter,net:'at40'}),['#EDGE']);
+    const mixed = {...filter,styles:['龙流','蓝胖'],rate:'at75',sample:4};
+    assert.deepEqual(await pick(mixed),['#EDGE']);
+    assert.deepEqual(await pick({...mixed,perStyle:true}),[]);
+    assert.deepEqual(await pick({...mixed,styles:['龙流'],rate:'perfect',perStyle:true}),['#EDGE']);
+    assert.deepEqual(await pick({styles:['火球']}),['#MISSING']);
+    assert.deepEqual(await pick({styles:['火球'],sample:8}),[]);
+    assert.deepEqual(await pick({}),[...tags].sort());
+    const csv = await bandCsv(dir,query);
+    assert.match(csv.text,/#EDGE/);
+    assert.match(csv.text,/#HIGH/);
+    assert.doesNotMatch(csv.text,/#LOW|#SEVEN|#MISSING|#NINE/);
+    const csvLines = csv.text.trim().split('\r\n');
+    assert.match(csvLines[0],/"日均进攻杯","完整进攻日","日均防守杯","完整防守日","日均净杯","完整攻防日"$/);
+    assert.match(csvLines.find(line=>line.includes('"#EDGE"')),/,280,1,-240,1,40,1$/);
+  }
+  const band = await queryLegendBandOverview(dir,{date:capture,minTrophies:5050,maxTrophies:5050,playerFilters:filter});
+  assert.deepEqual(band.rows.map(p=>p.tag),['#EDGE']);
+  const styles = await strategyCsv(dir,{...history,playerFilters:filter});
+  assert.match(styles.text,/狗球/);
+  assert.doesNotMatch(styles.text,/雪怪|火球/);
+});
+
+test('跨日门槛按每人的完整日取平均，净杯只使用同日完整进攻和防守', async t => {
+  const dir = await directory(t);
+  const first = '2026-11-30', second = '2026-12-01';
+  const players = [{tag:'#BOTH'},{tag:'#SPLIT'},{tag:'#LOW'}];
+  async function settle(day, capture, battles, roster = players) {
+    await saveLegendSample(dir,fixture({startedAt:capture+'T05:00:00Z',finishedAt:capture+'T06:00:00Z',
+      players:roster,battles,stats:{target:roster.length},settledBattleDate:day,settledComplete:true}));
+  }
+  await settle(first,second,[
+    ...scoredHits(first,'#BOTH','attack',Array(8).fill(40),'龙流'),
+    ...scoredHits(first,'#BOTH','defense',Array(8).fill(-35),'龙流'),
+    ...scoredHits(first,'#SPLIT','attack',Array(8).fill(35),'狗球'),
+    ...scoredHits(first,'#LOW','attack',Array(8).fill(40),'雪怪'),
+  ],[...players,{tag:'#ABSENT'}]);
+  await settle(second,'2026-12-02',[
+    ...scoredHits(second,'#BOTH','attack',Array(8).fill(30),'蓝胖'),
+    ...scoredHits(second,'#BOTH','defense',Array(7).fill(-40),'龙流'),
+    ...scoredHits(second,'#SPLIT','defense',Array(8).fill(-10),'狗球'),
+    ...scoredHits(second,'#LOW','attack',[30,30,30,30,30,30,30,29],'雪怪'),
+    ...scoredHits(second,'#ABSENT','attack',Array(8).fill(40),'矿猪'),
+  ]);
+  const range = {historyPeriod:true,from:first,to:second,playerFilters:{attack:280}};
+  const period = await queryLegendBandOverview(dir,range);
+  assert.deepEqual(period.rows.map(p=>p.tag).sort(),['#BOTH','#SPLIT']);
+  assert.deepEqual([period.cohortPlayers,period.battles,period.averageDailyAttack,period.attackDays],[2,24,280,3]);
+  const matched = await queryLegendBandOverview(dir,{...range,playerFilters:{attack:280,net:'at40',sample:16}});
+  assert.deepEqual(matched.rows.map(p=>[p.tag,p.attackDays,p.averageDailyAttack,p.completedDays,p.averageDailyNet]),
+    [['#BOTH',2,280,1,40]]);
+  assert.deepEqual(matched.strategies.map(s=>s.strategy).sort(),['龙流','蓝胖'].sort());
+  const dayTwo = await queryLegendBandOverview(dir,{...range,from:second});
+  assert.deepEqual([dayTwo.cohortPlayers,dayTwo.battles,dayTwo.strategies],[0,0,[]]);
+});
+
+test('旧滚动归档可以按战报日筛人，翻页仍以全部命中者计算人数和出场率', async t => {
+  const dir = await directory(t);
+  const day = '2026-11-30';
+  const players = Array.from({length:27}, (_, i) => ({tag:'#PV'+i,trophies:5200-i}));
+  const battles = players.flatMap(({tag},i) =>
+    scoredHits(day,tag,'attack',Array(i < 26 ? 8 : 7).fill(40),i < 13 ? '龙流' : '狗球'));
+  await saveLegendSample(dir,fixture({players,battles}));
+  const query = {historyPeriod:true,from:day,to:day,playerFilters:{attack:280},pageSize:25};
+  const first = await queryLegendBandOverview(dir,query);
+  const second = await queryLegendBandOverview(dir,{...query,page:2});
+  assert.deepEqual([first.total,first.rows.length,second.cohortPlayers,second.rows.length,second.page],[26,25,26,1,2]);
+  assert.deepEqual(second.strategies.map(s=>s.scoredCount),[104,104]);
+  assert.deepEqual(second.strategies,first.strategies);
+  const full = await queryLegendBandOverview(dir,query,true);
+  assert.deepEqual([...first.rows,...second.rows].map(p=>p.tag),full.rows.map(p=>p.tag));
+  assert.equal(full.rows.some(p=>p.tag === '#PV26'),false);
+});
 
 test('archive name search matches partial names and tags, keeps namesakes and refreshes after daily collection', async t => {
   const dir = await directory(t);
