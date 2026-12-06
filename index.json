@@ -122,6 +122,18 @@
       "reports": 10000,
       "battles": 85519,
       "officiallyRanked": 2194
+    },
+    {
+      "tag": "legend-data-2026-12",
+      "name": "2026-12-06_20261206T052107069Z_d4e7613c984827ac1aaed98f2dbdc45988ca6980037ac325860d20038aa81061.ndjson.gz",
+      "size": 4001313,
+      "date": "2026-12-06",
+      "fileName": "2026-12-06.ndjson.gz",
+      "finishedAt": "2026-12-06T05:21:07.069Z",
+      "players": 10000,
+      "reports": 10000,
+      "battles": 84386,
+      "officiallyRanked": 2235
     }
   ]
 }
