@@ -60,6 +60,16 @@
       "finishedAt": "2026-12-06T05:46:20.149Z",
       "players": 23,
       "distinctRanks": 21
+    },
+    {
+      "tag": "legend-data-2026-12",
+      "name": "2026-12-07_20261207T054547403Z_773a7d6e2f83344dc5d26ca7c8803c459f346e135de354904ce3decb228baaea.rank-band-5000-5100.ndjson.gz",
+      "size": 1542,
+      "date": "2026-12-07",
+      "fileName": "2026-12-07.rank-band-5000-5100.ndjson.gz",
+      "finishedAt": "2026-12-07T05:45:47.403Z",
+      "players": 16,
+      "distinctRanks": 15
     }
   ]
 }
