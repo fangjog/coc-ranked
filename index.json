@@ -445,6 +445,16 @@
     },
     {
       "tag": "legend-data-2026-12",
+      "name": "2026-12-22_20261222T054020292Z_660fa377e65e133c16de3216074e82eb8a34b593f45ca586f5ff6fa986e85d78.baseline.ndjson.gz",
+      "size": 144528,
+      "date": "2026-12-22",
+      "fileName": "2026-12-22.baseline.ndjson.gz",
+      "finishedAt": "2026-12-22T05:40:20.292Z",
+      "players": 10000,
+      "reports": 10000
+    },
+    {
+      "tag": "legend-data-2026-12",
       "name": "2026-12-22_20261222T052049870Z_958fb789f9c3ff5fa9ada9845a4bb0b62b1e5f1931d099fad994609d54f52dd1.ndjson.gz",
       "size": 3875792,
       "date": "2026-12-22",
